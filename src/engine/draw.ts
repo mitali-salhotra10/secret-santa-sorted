@@ -11,13 +11,40 @@ function shuffle<T>(items: T[]): T[] {
   return result;
 }
 
+/** Exact bipartite matching check (Kuhn's algorithm) to verify a valid draw exists. */
+export function hasValidMatching(participants: string[], allowed: AllowedEdge): boolean {
+  if (participants.length < 2 || new Set(participants).size !== participants.length) return false;
+  if (participants.some(p => p.trim().length === 0)) return false;
+
+  const matchedGiverForRecipient = new Map<string, string>();
+
+  function augment(giver: string, visitedRecipients: Set<string>): boolean {
+    for (const recipient of participants) {
+      if (recipient === giver || visitedRecipients.has(recipient)) continue;
+      if (!allowed(giver, recipient)) continue;
+      visitedRecipients.add(recipient);
+      const currentGiver = matchedGiverForRecipient.get(recipient);
+      if (!currentGiver || augment(currentGiver, visitedRecipients)) {
+        matchedGiverForRecipient.set(recipient, giver);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  for (const giver of participants) {
+    if (!augment(giver, new Set<string>())) return false;
+  }
+  return matchedGiverForRecipient.size === participants.length;
+}
+
 /** Randomized backtracking sampler. Returns null if no valid draw is found. */
 export function generateValidDraw(
   participants: string[],
   allowed: AllowedEdge,
   maxSearchNodes = 100_000
 ): Assignment | null {
-  if (participants.length < 2 || new Set(participants).size !== participants.length) return null;
+  if (maxSearchNodes <= 0 || !hasValidMatching(participants, allowed)) return null;
 
   const assignment: Assignment = {};
   const unassignedGivers = new Set(participants);
@@ -54,7 +81,9 @@ export function generateValidDraw(
     return false;
   }
 
-  return search() ? { ...assignment } : null;
+  if (!search()) return null;
+  const candidate = { ...assignment };
+  return validateAssignment(participants, candidate, allowed).valid ? candidate : null;
 }
 
 export function blockedHandoverCount(
@@ -84,6 +113,8 @@ export function generateRepairReadyDraw(
   allowed: AllowedEdge,
   samples = 200
 ): RepairReadyDraw | null {
+  if (!Number.isInteger(samples) || samples < 1) return null;
+  if (!hasValidMatching(participants, allowed)) return null;
   let bestScore = Number.POSITIVE_INFINITY;
   let best: Assignment[] = [];
   let sampledValidDraws = 0;

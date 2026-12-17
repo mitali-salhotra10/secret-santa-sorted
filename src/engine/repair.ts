@@ -23,6 +23,9 @@ export function repairDropout(
   allowed: AllowedEdge,
   lockedGivers: ReadonlySet<string> = new Set()
 ): RepairResult {
+  if (participants.length < 2) {
+    return { success: false, reason: 'At least two participants are required.' };
+  }
   if (new Set(participants).size !== participants.length) {
     return { success: false, reason: 'Participant list contains duplicates.' };
   }
@@ -33,10 +36,14 @@ export function repairDropout(
     return { success: false, reason: 'Assignment is incomplete.' };
   }
 
+  const participantSet = new Set(participants);
   const inverse = new Map<string, string>();
   for (const giver of participants) {
+    if (!Object.hasOwn(assignments, giver)) {
+      return { success: false, reason: 'Assignment is incomplete.' };
+    }
     const recipient = assignments[giver];
-    if (!recipient || !participants.includes(recipient)) {
+    if (!recipient || !participantSet.has(recipient)) {
       return { success: false, reason: 'Assignment contains an unknown recipient.' };
     }
     if (giver === recipient || !allowed(giver, recipient)) {
@@ -49,6 +56,9 @@ export function repairDropout(
   }
 
   const active = participants.filter(person => person !== dropout);
+  if (active.length < 2) {
+    return { success: false, reason: 'Cannot repair an exchange with fewer than two remaining participants.' };
+  }
   const initialGiver = inverse.get(dropout);
   const vacantRecipient = assignments[dropout];
   if (!initialGiver || !vacantRecipient) {
@@ -64,6 +74,10 @@ export function repairDropout(
   // Direct handover is the one-edge (one changed giver) augmenting path.
   if (initialGiver !== vacantRecipient && allowed(initialGiver, vacantRecipient)) {
     repaired[initialGiver] = vacantRecipient;
+    const validation = validateAssignment(active, repaired, allowed);
+    if (!validation.valid) {
+      return { success: false, reason: `Internal repair validation failed: ${validation.reason}` };
+    }
     return { success: true, assignments: repaired, changedGivers: [initialGiver] };
   }
 
@@ -120,6 +134,8 @@ export function repairDropout(
     giver = parentGiver.get(giver)!;
   }
 
+  changedGivers.reverse();
+
   const validation = validateAssignment(active, repaired, allowed);
   if (!validation.valid) {
     return { success: false, reason: `Internal repair validation failed: ${validation.reason}` };
@@ -132,13 +148,21 @@ export function validateAssignment(
   assignments: Assignment,
   allowed: AllowedEdge
 ): { valid: boolean; reason?: string } {
+  if (participants.length < 2) {
+    return { valid: false, reason: 'At least two participants are required.' };
+  }
+  if (new Set(participants).size !== participants.length) {
+    return { valid: false, reason: 'Duplicate participants.' };
+  }
   if (Object.keys(assignments).length !== participants.length) {
     return { valid: false, reason: 'Wrong number of assignments.' };
   }
+  const participantSet = new Set(participants);
   const recipients = new Set<string>();
   for (const giver of participants) {
+    if (!Object.hasOwn(assignments, giver)) return { valid: false, reason: 'Missing giver assignment.' };
     const recipient = assignments[giver];
-    if (!recipient || !participants.includes(recipient)) return { valid: false, reason: 'Unknown recipient.' };
+    if (!recipient || !participantSet.has(recipient)) return { valid: false, reason: 'Unknown recipient.' };
     if (giver === recipient) return { valid: false, reason: 'Self-assignment.' };
     if (!allowed(giver, recipient)) return { valid: false, reason: 'Forbidden edge.' };
     if (recipients.has(recipient)) return { valid: false, reason: 'Duplicate recipient.' };
