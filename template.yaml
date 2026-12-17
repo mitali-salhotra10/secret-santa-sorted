@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Secret Santa, Sorted — Serverless API (Lambda + HTTP API + DynamoDB)
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: CORS origin for the Amplify-hosted frontend URL
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 15
+    MemorySize: 256
+
+Resources:
+  ExchangesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-exchanges'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  SecretSantaApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist-server/
+      Handler: server/lambda.handler
+      Environment:
+        Variables:
+          DYNAMODB_TABLE: !Ref ExchangesTable
+          ALLOWED_ORIGIN: !Ref AllowedOrigin
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ExchangesTable
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            Path: /api/{proxy+}
+            Method: ANY
+
+Outputs:
+  ApiEndpoint:
+    Description: HTTP API endpoint URL (set as VITE_API_BASE_URL in AWS Amplify)
+    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  ExchangesTableName:
+    Description: DynamoDB table storing exchanges, locks, and event history
+    Value: !Ref ExchangesTable

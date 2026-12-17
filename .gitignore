@@ -1,7 +1,9 @@
 node_modules/
 dist/
+dist-server/
 coverage/
 .data/
+.aws-sam/
 *.tsbuildinfo
 .env*
 !.env.example
