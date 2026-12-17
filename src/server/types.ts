@@ -1,5 +1,14 @@
 import type { Assignment } from '../engine/types.ts';
 
+export const EXCHANGE_LIMITS = {
+  MAX_PARTICIPANTS: 100,
+  MAX_EXCLUSIONS: 500,
+  MAX_EVENTS: 300,
+  MAX_EXCHANGE_NAME: 100,
+  MAX_EXCHANGE_DETAILS: 500,
+  MAX_PARTICIPANT_NAME: 80
+} as const;
+
 export type ExchangeStatus =
   | 'draft'
   | 'ready_for_draw'
@@ -18,7 +27,7 @@ export interface StoredParticipant {
   status: ParticipantStatus;
   giftLocked: boolean;
   giftLockedAt: string | null;
-  tokenHash: string;
+  tokenHash: string | null;
 }
 
 export interface ExclusionRule {
@@ -38,6 +47,10 @@ export type ExchangeEventType =
   | 'participant_dropped_out'
   | 'repair_completed'
   | 'repair_failed'
+  | 'exchange_recovered'
+  | 'organizer_token_rotated'
+  | 'participant_token_rotated'
+  | 'participant_token_revoked'
   | 'exchange_completed';
 
 export interface ExchangeEvent {
@@ -64,6 +77,7 @@ export interface DrawMetadata {
 
 export interface StoredExchange {
   id: string;
+  version: number;
   name: string;
   details: string;
   status: ExchangeStatus;
@@ -83,10 +97,12 @@ export interface PublicParticipantView {
   status: ParticipantStatus;
   giftLocked: boolean;
   giftLockedAt: string | null;
+  tokenRevoked?: boolean;
 }
 
 export interface ExchangeSummaryView {
   id: string;
+  version: number;
   name: string;
   details: string;
   status: ExchangeStatus;
@@ -98,6 +114,7 @@ export interface ExchangeSummaryView {
 
 export interface ExchangeView {
   id: string;
+  version: number;
   name: string;
   details: string;
   status: ExchangeStatus;

@@ -1,10 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { createApiHandler } from './app.ts';
-import { DynamoExchangeStore, type DynamoCommandFactories, type DynamoDocumentClientLike } from './dynamoStore.ts';
-import { MemoryExchangeStore } from './store.ts';
+import { validateRuntimeConfig } from './config.ts';
+import { DynamoExchangeStore } from './dynamoStore.ts';
+import type { ExchangeStore } from './store.ts';
 
-interface ApiGatewayHttpEvent {
+export const MAX_LAMBDA_BODY_BYTES = 1024 * 1024;
+
+export interface ApiGatewayHttpEvent {
   rawPath?: string;
   requestContext?: {
+    requestId?: string;
     http?: {
       method?: string;
       path?: string;
@@ -15,78 +20,106 @@ interface ApiGatewayHttpEvent {
   isBase64Encoded?: boolean;
 }
 
-interface ApiGatewayHttpResult {
+export interface ApiGatewayHttpResult {
   statusCode: number;
   headers: Record<string, string>;
   body: string;
 }
 
-let cachedHandler: ReturnType<typeof createApiHandler> | null = null;
+let cachedLambdaRunner: ((event: ApiGatewayHttpEvent) => Promise<ApiGatewayHttpResult>) | null = null;
 
-async function getHandler() {
-  if (cachedHandler) return cachedHandler;
+export function resetLambdaHandlerForTests(): void {
+  cachedLambdaRunner = null;
+}
 
-  const tableName = process.env.DYNAMODB_TABLE;
-  if (tableName) {
-    // Dynamically import AWS SDK v3 in Lambda runtime so local dev needs no AWS SDK install.
-    const dynamoClientMod = (await import('@aws-sdk/client-dynamodb' as string)) as {
-      DynamoDBClient: new (config: Record<string, unknown>) => unknown;
-    };
-    const docMod = (await import('@aws-sdk/lib-dynamodb' as string)) as {
-      DynamoDBDocumentClient: { from: (client: unknown) => DynamoDocumentClientLike };
-    } & DynamoCommandFactories;
+export function createLambdaHandler(options?: {
+  env?: Record<string, string | undefined>;
+  store?: ExchangeStore;
+}) {
+  const env = options?.env ?? process.env;
+  const config = validateRuntimeConfig(env, 'lambda');
+  const store = options?.store ?? new DynamoExchangeStore(config.dynamoTable!);
 
-    const client = docMod.DynamoDBDocumentClient.from(new dynamoClientMod.DynamoDBClient({}));
-    const store = new DynamoExchangeStore(tableName, client, {
-      GetCommand: docMod.GetCommand,
-      PutCommand: docMod.PutCommand,
-      ScanCommand: docMod.ScanCommand,
-      DeleteCommand: docMod.DeleteCommand
-    });
-    cachedHandler = createApiHandler({ store, storageName: 'dynamodb' });
-    return cachedHandler;
-  }
-
-  cachedHandler = createApiHandler({
-    store: new MemoryExchangeStore(),
-    storageName: 'memory-fallback'
+  const api = createApiHandler({
+    store,
+    storageName: 'dynamodb',
+    allowedOrigins: config.allowedOrigins,
+    isProduction: config.isProduction,
+    liveBenchmarksEnabled: config.liveBenchmarksEnabled,
+    publicBenchmarksEnabled: config.publicBenchmarksEnabled,
+    adminApiToken: config.adminApiToken
   });
-  return cachedHandler;
+
+  return async function lambdaHandler(event: ApiGatewayHttpEvent): Promise<ApiGatewayHttpResult> {
+    const requestId = event.requestContext?.requestId ?? randomUUID();
+    const method = event.requestContext?.http?.method ?? 'GET';
+    const path = event.rawPath ?? event.requestContext?.http?.path ?? '/';
+
+    let parsedBody: unknown;
+    if (event.body) {
+      const rawBuffer = event.isBase64Encoded
+        ? Buffer.from(event.body, 'base64')
+        : Buffer.from(event.body, 'utf8');
+
+      if (rawBuffer.byteLength > MAX_LAMBDA_BODY_BYTES) {
+        return {
+          statusCode: 413,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Request-Id': requestId
+          },
+          body: JSON.stringify({
+            error: {
+              code: 'PAYLOAD_TOO_LARGE',
+              message: 'Request body exceeds 1 MB limit.',
+              requestId
+            }
+          })
+        };
+      }
+
+      const raw = rawBuffer.toString('utf8').trim();
+      if (raw) {
+        try {
+          parsedBody = JSON.parse(raw);
+        } catch {
+          return {
+            statusCode: 400,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-Request-Id': requestId
+            },
+            body: JSON.stringify({
+              error: {
+                code: 'INVALID_JSON',
+                message: 'Malformed JSON request body.',
+                requestId
+              }
+            })
+          };
+        }
+      }
+    }
+
+    const response = await api({
+      method,
+      path,
+      headers: event.headers ?? {},
+      body: parsedBody,
+      requestId
+    });
+
+    return {
+      statusCode: response.status,
+      headers: response.headers,
+      body: response.body === null ? '' : JSON.stringify(response.body)
+    };
+  };
 }
 
 export async function handler(event: ApiGatewayHttpEvent): Promise<ApiGatewayHttpResult> {
-  const api = await getHandler();
-  const method = event.requestContext?.http?.method ?? 'GET';
-  const path = event.rawPath ?? event.requestContext?.http?.path ?? '/';
-
-  let parsedBody: unknown;
-  if (event.body) {
-    const raw = event.isBase64Encoded
-      ? Buffer.from(event.body, 'base64').toString('utf8')
-      : event.body;
-    try {
-      parsedBody = JSON.parse(raw);
-    } catch {
-      return {
-        statusCode: 400,
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: JSON.stringify({
-          error: { code: 'INVALID_JSON', message: 'Malformed JSON request body.' }
-        })
-      };
-    }
+  if (!cachedLambdaRunner) {
+    cachedLambdaRunner = createLambdaHandler();
   }
-
-  const response = await api({
-    method,
-    path,
-    headers: event.headers ?? {},
-    body: parsedBody
-  });
-
-  return {
-    statusCode: response.status,
-    headers: response.headers,
-    body: response.body === null ? '' : JSON.stringify(response.body)
-  };
+  return cachedLambdaRunner(event);
 }
