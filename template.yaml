@@ -1,12 +1,23 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Secret Santa, Sorted — Serverless API (Lambda + HTTP API + DynamoDB)
+Description: Secret Santa, Sorted — Hardened Serverless API (Lambda + HTTP API + DynamoDB)
 
 Parameters:
   AllowedOrigin:
     Type: String
-    Default: '*'
-    Description: CORS origin for the Amplify-hosted frontend URL
+    AllowedPattern: '^https://[A-Za-z0-9.-]+(:[0-9]+)?$'
+    ConstraintDescription: Must be a valid https:// origin (for example your AWS Amplify domain).
+    Description: Strict CORS origin for the Amplify-hosted frontend URL (no wildcard * allowed).
+  EnableLiveBenchmarks:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Keep false in production so expensive benchmarks cannot run publicly.
+  AdminApiToken:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Optional admin token required only if EnableLiveBenchmarks is true.
 
 Globals:
   Function:
@@ -20,12 +31,36 @@ Resources:
     Properties:
       TableName: !Sub '${AWS::StackName}-exchanges'
       BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - AttributeName: id
           AttributeType: S
       KeySchema:
         - AttributeName: id
           KeyType: HASH
+
+  SecretSantaHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - X-Organizer-Token
+          - X-Participant-Token
+          - X-Admin-Token
+        AllowMethods:
+          - GET
+          - POST
+          - DELETE
+          - OPTIONS
+        MaxAge: 600
 
   SecretSantaApiFunction:
     Type: AWS::Serverless::Function
@@ -34,22 +69,36 @@ Resources:
       Handler: server/lambda.handler
       Environment:
         Variables:
+          NODE_ENV: production
           DYNAMODB_TABLE: !Ref ExchangesTable
           ALLOWED_ORIGIN: !Ref AllowedOrigin
+          ENABLE_LIVE_BENCHMARKS: !Ref EnableLiveBenchmarks
+          ADMIN_API_TOKEN: !Ref AdminApiToken
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ExchangesTable
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:DeleteItem
+                - dynamodb:Scan
+              Resource: !GetAtt ExchangesTable.Arn
       Events:
         ApiProxy:
           Type: HttpApi
           Properties:
+            ApiId: !Ref SecretSantaHttpApi
             Path: /api/{proxy+}
             Method: ANY
 
 Outputs:
   ApiEndpoint:
     Description: HTTP API endpoint URL (set as VITE_API_BASE_URL in AWS Amplify)
-    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+    Value: !Sub 'https://${SecretSantaHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
   ExchangesTableName:
     Description: DynamoDB table storing exchanges, locks, and event history
     Value: !Ref ExchangesTable
+  FunctionName:
+    Description: Lambda function name
+    Value: !Ref SecretSantaApiFunction
