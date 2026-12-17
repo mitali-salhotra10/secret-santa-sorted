@@ -22,7 +22,8 @@ describe('client/server isolation', () => {
     const clientFiles = [
       join(root, 'App.tsx'),
       join(root, 'main.tsx'),
-      ...collectClientFiles(join(root, 'client'))
+      ...collectClientFiles(join(root, 'client')),
+      ...collectClientFiles(join(root, 'components'))
     ];
 
     for (const file of clientFiles) {
