@@ -2,32 +2,26 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { generateRepairReadyDraw, hasValidMatching } from '../engine/draw.ts';
 import { repairDropout, validateAssignment } from '../engine/repair.ts';
 import type { AllowedEdge } from '../engine/types.ts';
+import { AppError, ConcurrencyError } from './errors.ts';
 import { generateAccessToken, hashToken, verifyToken } from './security.ts';
 import type { ExchangeStore } from './store.ts';
-import type {
-  ExchangeEvent,
-  ExchangeEventType,
-  ExchangeStatus,
-  ExchangeSummaryView,
-  ExchangeView,
-  ExclusionRule,
-  ParticipantAssignmentView,
-  PublicParticipantView,
-  RepairOutcomeView,
-  StoredExchange,
-  StoredParticipant
+import {
+  EXCHANGE_LIMITS,
+  type ExchangeEvent,
+  type ExchangeEventType,
+  type ExchangeStatus,
+  type ExchangeView,
+  type ExclusionRule,
+  type ParticipantAssignmentView,
+  type PublicParticipantView,
+  type RepairOutcomeView,
+  type StoredExchange,
+  type StoredParticipant
 } from './types.ts';
 
-export class AppError extends Error {
-  readonly statusCode: number;
-  readonly code: string;
+export { AppError, ConcurrencyError } from './errors.ts';
 
-  constructor(statusCode: number, code: string, message: string) {
-    super(message);
-    this.statusCode = statusCode;
-    this.code = code;
-  }
-}
+const MAX_CONFLICT_RETRIES = 3;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -44,7 +38,8 @@ function toParticipantView(participant: StoredParticipant): PublicParticipantVie
     name: participant.name,
     status: participant.status,
     giftLocked: participant.giftLocked,
-    giftLockedAt: participant.giftLockedAt
+    giftLockedAt: participant.giftLockedAt,
+    tokenRevoked: participant.tokenHash === null
   };
 }
 
@@ -70,6 +65,7 @@ function toExchangeView(exchange: StoredExchange): ExchangeView {
   const evaluation = evaluateRules(exchange);
   return {
     id: exchange.id,
+    version: exchange.version,
     name: exchange.name,
     details: exchange.details,
     status: exchange.status,
@@ -85,25 +81,19 @@ function toExchangeView(exchange: StoredExchange): ExchangeView {
   };
 }
 
-function toSummaryView(exchange: StoredExchange): ExchangeSummaryView {
-  return {
-    id: exchange.id,
-    name: exchange.name,
-    details: exchange.details,
-    status: exchange.status,
-    participantCount: exchange.participants.length,
-    activeParticipantCount: exchange.participants.filter(p => p.status === 'active').length,
-    createdAt: exchange.createdAt,
-    updatedAt: exchange.updatedAt
-  };
-}
-
 function appendEvent(
   exchange: StoredExchange,
   type: ExchangeEventType,
   message: string,
   metadata?: ExchangeEvent['metadata']
 ): void {
+  if (exchange.events.length >= EXCHANGE_LIMITS.MAX_EVENTS) {
+    throw new AppError(
+      409,
+      'EVENT_LIMIT_REACHED',
+      `Exchange event history reached the maximum limit of ${EXCHANGE_LIMITS.MAX_EVENTS} entries.`
+    );
+  }
   exchange.events.push({
     id: `evt_${randomBytes(6).toString('hex')}`,
     type,
@@ -136,7 +126,7 @@ export class ExchangeService {
   }
 
   private requireOrganizer(exchange: StoredExchange, organizerToken: string | undefined): void {
-    if (!organizerToken) {
+    if (!organizerToken || !organizerToken.trim()) {
       throw new AppError(401, 'UNAUTHORIZED', 'Organizer token is required.');
     }
     if (!verifyToken(organizerToken, exchange.organizerTokenHash)) {
@@ -148,12 +138,14 @@ export class ExchangeService {
     exchange: StoredExchange,
     participantToken: string | undefined
   ): StoredParticipant {
-    if (!participantToken) {
+    if (!participantToken || !participantToken.trim()) {
       throw new AppError(401, 'UNAUTHORIZED', 'Participant token is required.');
     }
-    const found = exchange.participants.find(p => verifyToken(participantToken, p.tokenHash));
+    const found = exchange.participants.find(
+      p => p.tokenHash !== null && verifyToken(participantToken, p.tokenHash)
+    );
     if (!found) {
-      throw new AppError(403, 'FORBIDDEN', 'Invalid participant access token.');
+      throw new AppError(403, 'FORBIDDEN', 'Invalid or revoked participant access token.');
     }
     return found;
   }
@@ -163,13 +155,19 @@ export class ExchangeService {
     exchange.status = evaluation.valid ? 'ready_for_draw' : 'draft';
   }
 
-  async listExchanges(): Promise<ExchangeSummaryView[]> {
-    const all = await this.store.list();
-    return all.map(toSummaryView);
+  private async commitUpdate(exchange: StoredExchange): Promise<void> {
+    const expectedVersion = exchange.version;
+    exchange.version = expectedVersion + 1;
+    exchange.updatedAt = nowIso();
+    await this.store.save(exchange, expectedVersion);
   }
 
-  async getExchange(exchangeId: string): Promise<ExchangeView> {
+  async getExchange(
+    exchangeId: string,
+    organizerToken: string | undefined
+  ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
+    this.requireOrganizer(exchange, organizerToken);
     return toExchangeView(exchange);
   }
 
@@ -179,17 +177,26 @@ export class ExchangeService {
   }> {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const details = typeof input.details === 'string' ? input.details.trim() : '';
-    if (name.length < 1 || name.length > 100) {
-      throw new AppError(400, 'INVALID_INPUT', 'Exchange name must be between 1 and 100 characters.');
+    if (name.length < 1 || name.length > EXCHANGE_LIMITS.MAX_EXCHANGE_NAME) {
+      throw new AppError(
+        400,
+        'INVALID_INPUT',
+        `Exchange name must be between 1 and ${EXCHANGE_LIMITS.MAX_EXCHANGE_NAME} characters.`
+      );
     }
-    if (details.length > 500) {
-      throw new AppError(400, 'INVALID_INPUT', 'Exchange details must be 500 characters or less.');
+    if (details.length > EXCHANGE_LIMITS.MAX_EXCHANGE_DETAILS) {
+      throw new AppError(
+        400,
+        'INVALID_INPUT',
+        `Exchange details must be ${EXCHANGE_LIMITS.MAX_EXCHANGE_DETAILS} characters or less.`
+      );
     }
 
     const organizerToken = generateAccessToken();
     const now = nowIso();
     const exchange: StoredExchange = {
       id: randomUUID(),
+      version: 1,
       name,
       details,
       status: 'draft',
@@ -203,7 +210,7 @@ export class ExchangeService {
       updatedAt: now
     };
     appendEvent(exchange, 'exchange_created', `Exchange "${name}" created.`);
-    await this.store.save(exchange);
+    await this.store.save(exchange, 0);
     return { exchange: toExchangeView(exchange), organizerToken };
   }
 
@@ -227,9 +234,21 @@ export class ExchangeService {
       );
     }
 
+    if (exchange.participants.length >= EXCHANGE_LIMITS.MAX_PARTICIPANTS) {
+      throw new AppError(
+        409,
+        'PARTICIPANT_LIMIT_REACHED',
+        `Maximum of ${EXCHANGE_LIMITS.MAX_PARTICIPANTS} participants per exchange reached.`
+      );
+    }
+
     const name = typeof input.name === 'string' ? input.name.trim() : '';
-    if (name.length < 1 || name.length > 80) {
-      throw new AppError(400, 'INVALID_INPUT', 'Participant name must be between 1 and 80 characters.');
+    if (name.length < 1 || name.length > EXCHANGE_LIMITS.MAX_PARTICIPANT_NAME) {
+      throw new AppError(
+        400,
+        'INVALID_INPUT',
+        `Participant name must be between 1 and ${EXCHANGE_LIMITS.MAX_PARTICIPANT_NAME} characters.`
+      );
     }
 
     const normalized = name.toLowerCase();
@@ -249,12 +268,11 @@ export class ExchangeService {
 
     exchange.participants.push(participant);
     this.syncPreDrawStatus(exchange);
-    exchange.updatedAt = nowIso();
     appendEvent(exchange, 'participant_added', `Participant "${name}" added.`, {
       participantId: participant.id
     });
 
-    await this.store.save(exchange);
+    await this.commitUpdate(exchange);
     return {
       exchange: toExchangeView(exchange),
       participant: toParticipantView(participant),
@@ -288,12 +306,11 @@ export class ExchangeService {
       rule => rule.giverId !== participantId && rule.recipientId !== participantId
     );
     this.syncPreDrawStatus(exchange);
-    exchange.updatedAt = nowIso();
     appendEvent(exchange, 'participant_removed', `Participant "${removed.name}" removed.`, {
       participantId: removed.id
     });
 
-    await this.store.save(exchange);
+    await this.commitUpdate(exchange);
     return toExchangeView(exchange);
   }
 
@@ -327,18 +344,24 @@ export class ExchangeService {
     const pairs: Array<[string, string]> = [[giverId, recipientId]];
     if (mutual) pairs.push([recipientId, giverId]);
 
-    let added = 0;
-    for (const [g, r] of pairs) {
-      const exists = exchange.exclusions.some(rule => rule.giverId === g && rule.recipientId === r);
-      if (!exists) {
-        exchange.exclusions.push({ giverId: g, recipientId: r });
-        added++;
-      }
+    const toAdd = pairs.filter(
+      ([g, r]) => !exchange.exclusions.some(rule => rule.giverId === g && rule.recipientId === r)
+    );
+
+    if (exchange.exclusions.length + toAdd.length > EXCHANGE_LIMITS.MAX_EXCLUSIONS) {
+      throw new AppError(
+        409,
+        'EXCLUSION_LIMIT_REACHED',
+        `Maximum of ${EXCHANGE_LIMITS.MAX_EXCLUSIONS} exclusions per exchange reached.`
+      );
     }
 
-    if (added > 0) {
+    for (const [g, r] of toAdd) {
+      exchange.exclusions.push({ giverId: g, recipientId: r });
+    }
+
+    if (toAdd.length > 0) {
       this.syncPreDrawStatus(exchange);
-      exchange.updatedAt = nowIso();
       appendEvent(
         exchange,
         'exclusion_updated',
@@ -346,7 +369,7 @@ export class ExchangeService {
           ? `Mutual exclusion added between "${giver.name}" and "${recipient.name}".`
           : `Exclusion added: "${giver.name}" cannot gift "${recipient.name}".`
       );
-      await this.store.save(exchange);
+      await this.commitUpdate(exchange);
     }
 
     return toExchangeView(exchange);
@@ -378,9 +401,8 @@ export class ExchangeService {
 
     if (exchange.exclusions.length !== before) {
       this.syncPreDrawStatus(exchange);
-      exchange.updatedAt = nowIso();
       appendEvent(exchange, 'exclusion_updated', 'Exclusion rule removed.');
-      await this.store.save(exchange);
+      await this.commitUpdate(exchange);
     }
 
     return toExchangeView(exchange);
@@ -412,7 +434,11 @@ export class ExchangeService {
     const activeIds = exchange.participants.filter(p => p.status === 'active').map(p => p.id);
     const allowed = buildAllowedEdge(exchange.exclusions);
     if (!hasValidMatching(activeIds, allowed)) {
-      throw new AppError(409, 'IMPOSSIBLE_MATCHING', 'No valid Secret Santa matching exists for these exclusions.');
+      throw new AppError(
+        409,
+        'IMPOSSIBLE_MATCHING',
+        'No valid Secret Santa matching exists for these exclusions.'
+      );
     }
 
     const drawn = generateRepairReadyDraw(activeIds, allowed, samples);
@@ -422,7 +448,11 @@ export class ExchangeService {
 
     const validation = validateAssignment(activeIds, drawn.assignments, allowed);
     if (!validation.valid) {
-      throw new AppError(500, 'DRAW_VALIDATION_FAILED', validation.reason ?? 'Generated draw failed validation.');
+      throw new AppError(
+        500,
+        'DRAW_VALIDATION_FAILED',
+        validation.reason ?? 'Generated draw failed validation.'
+      );
     }
 
     const now = nowIso();
@@ -436,7 +466,6 @@ export class ExchangeService {
         'Selected randomly among sampled valid draws with the fewest blocked direct handovers. This is a sampling-based heuristic, not a global optimum guarantee.'
     };
     exchange.status = 'draw_generated';
-    exchange.updatedAt = now;
     appendEvent(
       exchange,
       'draw_generated',
@@ -447,7 +476,7 @@ export class ExchangeService {
       }
     );
 
-    await this.store.save(exchange);
+    await this.commitUpdate(exchange);
     return toExchangeView(exchange);
   }
 
@@ -467,9 +496,8 @@ export class ExchangeService {
     }
 
     exchange.status = 'active';
-    exchange.updatedAt = nowIso();
     appendEvent(exchange, 'exchange_activated', 'Exchange is now active.');
-    await this.store.save(exchange);
+    await this.commitUpdate(exchange);
     return toExchangeView(exchange);
   }
 
@@ -489,10 +517,58 @@ export class ExchangeService {
     }
 
     exchange.status = 'completed';
-    exchange.updatedAt = nowIso();
     appendEvent(exchange, 'exchange_completed', 'Exchange marked as completed.');
-    await this.store.save(exchange);
+    await this.commitUpdate(exchange);
     return toExchangeView(exchange);
+  }
+
+  async recoverFromRepairFailure(
+    exchangeId: string,
+    organizerToken: string | undefined
+  ): Promise<ExchangeView> {
+    const exchange = await this.requireExchange(exchangeId);
+    this.requireOrganizer(exchange, organizerToken);
+
+    if (exchange.status !== 'repair_failed') {
+      throw new AppError(
+        409,
+        'INVALID_STATE',
+        `Recovery reset is only allowed from "repair_failed" state (current: "${exchange.status}").`
+      );
+    }
+
+    exchange.assignments = null;
+    exchange.drawMetadata = null;
+    for (const participant of exchange.participants) {
+      participant.giftLocked = false;
+      participant.giftLockedAt = null;
+    }
+    this.syncPreDrawStatus(exchange);
+    appendEvent(
+      exchange,
+      'exchange_recovered',
+      'Organizer reset exchange to pre-draw setup after a repair failure; existing assignments cleared.'
+    );
+    await this.commitUpdate(exchange);
+    return toExchangeView(exchange);
+  }
+
+  async rotateOrganizerToken(
+    exchangeId: string,
+    organizerToken: string | undefined
+  ): Promise<{ exchangeId: string; organizerToken: string }> {
+    const exchange = await this.requireExchange(exchangeId);
+    this.requireOrganizer(exchange, organizerToken);
+
+    const nextToken = generateAccessToken();
+    exchange.organizerTokenHash = hashToken(nextToken);
+    appendEvent(
+      exchange,
+      'organizer_token_rotated',
+      'Organizer access token was rotated; previous token revoked.'
+    );
+    await this.commitUpdate(exchange);
+    return { exchangeId: exchange.id, organizerToken: nextToken };
   }
 
   async rotateParticipantToken(
@@ -510,9 +586,38 @@ export class ExchangeService {
 
     const participantToken = generateAccessToken();
     participant.tokenHash = hashToken(participantToken);
-    exchange.updatedAt = nowIso();
-    await this.store.save(exchange);
+    appendEvent(
+      exchange,
+      'participant_token_rotated',
+      `Access token rotated for "${participant.name}"; previous token revoked.`,
+      { participantId: participant.id }
+    );
+    await this.commitUpdate(exchange);
     return { participantId: participant.id, participantToken };
+  }
+
+  async revokeParticipantToken(
+    exchangeId: string,
+    organizerToken: string | undefined,
+    participantId: string
+  ): Promise<ExchangeView> {
+    const exchange = await this.requireExchange(exchangeId);
+    this.requireOrganizer(exchange, organizerToken);
+
+    const participant = exchange.participants.find(p => p.id === participantId);
+    if (!participant) {
+      throw new AppError(404, 'PARTICIPANT_NOT_FOUND', 'Participant not found.');
+    }
+
+    participant.tokenHash = null;
+    appendEvent(
+      exchange,
+      'participant_token_revoked',
+      `Access token revoked for "${participant.name}".`,
+      { participantId: participant.id }
+    );
+    await this.commitUpdate(exchange);
+    return toExchangeView(exchange);
   }
 
   async getParticipantAssignment(
@@ -544,37 +649,62 @@ export class ExchangeService {
     };
   }
 
+  /**
+   * Safe to retry with bounded optimistic concurrency retries because toggling a
+   * participant's own gift lock to a target boolean is idempotent on re-read.
+   */
   async setGiftLock(
     exchangeId: string,
     participantToken: string | undefined,
     locked: boolean
   ): Promise<ParticipantAssignmentView> {
-    const exchange = await this.requireExchange(exchangeId);
-    const participant = this.findParticipantByToken(exchange, participantToken);
+    let lastConflict: ConcurrencyError | null = null;
 
-    if (!LIVE_EXCHANGE_STATUSES.has(exchange.status)) {
-      throw new AppError(
-        409,
-        'INVALID_STATE',
-        `Gift locks cannot be changed while exchange is in "${exchange.status}" state.`
+    for (let attempt = 0; attempt <= MAX_CONFLICT_RETRIES; attempt++) {
+      const exchange = await this.requireExchange(exchangeId);
+      const participant = this.findParticipantByToken(exchange, participantToken);
+
+      if (!LIVE_EXCHANGE_STATUSES.has(exchange.status)) {
+        throw new AppError(
+          409,
+          'INVALID_STATE',
+          `Gift locks cannot be changed while exchange is in "${exchange.status}" state.`
+        );
+      }
+      if (participant.status !== 'active') {
+        throw new AppError(
+          409,
+          'PARTICIPANT_DROPPED_OUT',
+          'Dropped-out participants cannot modify gift locks.'
+        );
+      }
+
+      if (participant.giftLocked === locked) {
+        return this.getParticipantAssignment(exchangeId, participantToken);
+      }
+
+      participant.giftLocked = locked;
+      participant.giftLockedAt = locked ? nowIso() : null;
+      appendEvent(
+        exchange,
+        locked ? 'gift_locked' : 'gift_unlocked',
+        `${participant.name} ${locked ? 'marked their gift as purchased (locked)' : 'unlocked their gift status'}.`,
+        { participantId: participant.id }
       );
-    }
-    if (participant.status !== 'active') {
-      throw new AppError(409, 'PARTICIPANT_DROPPED_OUT', 'Dropped-out participants cannot modify gift locks.');
+
+      try {
+        await this.commitUpdate(exchange);
+        return this.getParticipantAssignment(exchangeId, participantToken);
+      } catch (err) {
+        if (err instanceof ConcurrencyError) {
+          lastConflict = err;
+          continue;
+        }
+        throw err;
+      }
     }
 
-    participant.giftLocked = locked;
-    participant.giftLockedAt = locked ? nowIso() : null;
-    exchange.updatedAt = nowIso();
-    appendEvent(
-      exchange,
-      locked ? 'gift_locked' : 'gift_unlocked',
-      `${participant.name} ${locked ? 'marked their gift as purchased (locked)' : 'unlocked their gift status'}.`,
-      { participantId: participant.id }
-    );
-
-    await this.store.save(exchange);
-    return this.getParticipantAssignment(exchangeId, participantToken);
+    throw lastConflict ?? new ConcurrencyError();
   }
 
   async processDropout(
@@ -607,9 +737,7 @@ export class ExchangeService {
 
     const activeParticipants = exchange.participants.filter(p => p.status === 'active');
     const activeIds = activeParticipants.map(p => p.id);
-    const lockedGivers = new Set(
-      activeParticipants.filter(p => p.giftLocked).map(p => p.id)
-    );
+    const lockedGivers = new Set(activeParticipants.filter(p => p.giftLocked).map(p => p.id));
     const allowed = buildAllowedEdge(exchange.exclusions);
 
     exchange.status = 'participant_dropped_out';
@@ -635,8 +763,6 @@ export class ExchangeService {
       dropoutParticipant.giftLocked = false;
       dropoutParticipant.giftLockedAt = null;
 
-      // Any reassigned giver (specifically the dropout's Santa, if locked) has a new recipient
-      // and therefore starts unlocked for their newly assigned recipient.
       for (const giverId of repair.changedGivers) {
         const giver = exchange.participants.find(p => p.id === giverId);
         if (giver) {
@@ -647,7 +773,6 @@ export class ExchangeService {
 
       exchange.assignments = repair.assignments;
       exchange.status = 'repair_completed';
-      exchange.updatedAt = nowIso();
 
       const changedGiverNames = repair.changedGivers.map(id => nameById.get(id) ?? id);
       appendEvent(
@@ -661,7 +786,7 @@ export class ExchangeService {
         }
       );
 
-      await this.store.save(exchange);
+      await this.commitUpdate(exchange);
       return {
         exchange: toExchangeView(exchange),
         repairOutcome: {
@@ -676,7 +801,6 @@ export class ExchangeService {
 
     dropoutParticipant.status = 'dropped_out';
     exchange.status = 'repair_failed';
-    exchange.updatedAt = nowIso();
     const reason = repair.reason ?? 'No valid repair exists.';
     appendEvent(
       exchange,
@@ -685,7 +809,7 @@ export class ExchangeService {
       { participantId: dropoutParticipant.id }
     );
 
-    await this.store.save(exchange);
+    await this.commitUpdate(exchange);
     return {
       exchange: toExchangeView(exchange),
       repairOutcome: {

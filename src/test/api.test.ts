@@ -22,7 +22,11 @@ afterEach(() => {
 
 describe('API validation, privacy, and persistence', () => {
   it('enforces organizer and participant access control and never leaks full assignments', async () => {
-    const api = createApiHandler({ store: new MemoryExchangeStore(), storageName: 'memory' });
+    const api = createApiHandler({
+      store: new MemoryExchangeStore(),
+      storageName: 'memory',
+      isProduction: false
+    });
 
     const created = await api({
       method: 'POST',
@@ -31,12 +35,27 @@ describe('API validation, privacy, and persistence', () => {
       body: { name: 'Engineering Winter Swap', details: '$20 limit' }
     });
     expect(created.status).toBe(201);
-    const { exchange: initialExchange, organizerToken } = created.body as {
-      exchange: ExchangeView;
-      organizerToken: string;
+    const createdEnv = created.body as {
+      data: { exchange: ExchangeView; organizerToken: string };
+      requestId: string;
     };
+    expect(createdEnv.requestId).toBeTruthy();
+    const { exchange: initialExchange, organizerToken } = createdEnv.data;
     expect(initialExchange.status).toBe('draft');
+    expect(initialExchange.version).toBe(1);
     expect(organizerToken).toBeTruthy();
+
+    // Unauthenticated exchange listing is disabled
+    const publicList = await api({ method: 'GET', path: '/api/exchanges', headers: {} });
+    expect(publicList.status).toBe(404);
+
+    // Unauthenticated exchange detail lookup is rejected
+    const publicGet = await api({
+      method: 'GET',
+      path: `/api/exchanges/${initialExchange.id}`,
+      headers: {}
+    });
+    expect(publicGet.status).toBe(401);
 
     // Unauthenticated or wrong-token organizer mutation must fail.
     const unauthAdd = await api({
@@ -66,10 +85,9 @@ describe('API validation, privacy, and persistence', () => {
         body: { name }
       });
       expect(res.status).toBe(201);
-      const body = res.body as {
-        participant: { id: string; name: string };
-        participantToken: string;
-      };
+      const body = (res.body as {
+        data: { participant: { id: string; name: string }; participantToken: string };
+      }).data;
       ids[name] = body.participant.id;
       tokens[name] = body.participantToken;
     }
@@ -91,22 +109,22 @@ describe('API validation, privacy, and persistence', () => {
       body: { samples: 100 }
     });
     expect(drawn.status).toBe(200);
-    const drawnBody = drawn.body as { exchange: ExchangeView };
+    const drawnBody = (drawn.body as { data: { exchange: ExchangeView } }).data;
     expect(drawnBody.exchange.status).toBe('draw_generated');
     expect(drawnBody.exchange.hasAssignments).toBe(true);
     expect(JSON.stringify(drawnBody)).not.toContain('tokenHash');
     expect(JSON.stringify(drawnBody)).not.toContain('"assignments"');
 
-    // Public exchange GET never exposes assignments or token hashes
-    const publicView = await api({
+    // Authorized organizer GET never exposes assignments or token hashes
+    const orgView = await api({
       method: 'GET',
       path: `/api/exchanges/${initialExchange.id}`,
-      headers: {}
+      headers: { 'x-organizer-token': organizerToken }
     });
-    expect(publicView.status).toBe(200);
-    const rawPublic = JSON.stringify(publicView.body);
-    expect(rawPublic).not.toContain('"assignments"');
-    expect(rawPublic).not.toContain('tokenHash');
+    expect(orgView.status).toBe(200);
+    const rawOrg = JSON.stringify(orgView.body);
+    expect(rawOrg).not.toContain('"assignments"');
+    expect(rawOrg).not.toContain('tokenHash');
 
     // Participant assignment endpoint rejects missing/wrong token
     const noParticipantToken = await api({
@@ -132,7 +150,7 @@ describe('API validation, privacy, and persistence', () => {
         headers: { 'x-participant-token': tokens[name] }
       });
       expect(viewRes.status).toBe(200);
-      const { assignment } = viewRes.body as { assignment: ParticipantAssignmentView };
+      const { assignment } = (viewRes.body as { data: { assignment: ParticipantAssignmentView } }).data;
       expect(assignment.participant.name).toBe(name);
       expect(assignment.recipient).not.toBeNull();
       expect(assignment.recipient!.id).not.toBe(ids[name]);
@@ -146,7 +164,7 @@ describe('API validation, privacy, and persistence', () => {
     tempDirs.push(dir);
 
     const storeA = new FileExchangeStore(dir);
-    const server = createNodeServer({ storage: 'file', dataDir: dir });
+    const server = createNodeServer({ storage: 'file', dataDir: dir, isProduction: false });
 
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -156,9 +174,13 @@ describe('API validation, privacy, and persistence', () => {
     try {
       const healthRes = await fetch(`${baseUrl}/api/health`);
       expect(healthRes.status).toBe(200);
-      const health = (await healthRes.json()) as { ok: boolean; storage: string };
-      expect(health.ok).toBe(true);
-      expect(health.storage).toBe('file');
+      const healthEnv = (await healthRes.json()) as {
+        data: { ok: boolean; storage: string };
+        requestId: string;
+      };
+      expect(healthEnv.data.ok).toBe(true);
+      expect(healthEnv.data.storage).toBe('file');
+      expect(healthEnv.requestId).toBeTruthy();
 
       const createRes = await fetch(`${baseUrl}/api/exchanges`, {
         method: 'POST',
@@ -166,10 +188,10 @@ describe('API validation, privacy, and persistence', () => {
         body: JSON.stringify({ name: 'Persistent Party' })
       });
       expect(createRes.status).toBe(201);
-      const { exchange, organizerToken } = (await createRes.json()) as {
-        exchange: ExchangeView;
-        organizerToken: string;
+      const createEnv = (await createRes.json()) as {
+        data: { exchange: ExchangeView; organizerToken: string };
       };
+      const { exchange, organizerToken } = createEnv.data;
 
       for (const name of ['A', 'B', 'C']) {
         const pRes = await fetch(`${baseUrl}/api/exchanges/${exchange.id}/participants`, {
@@ -198,6 +220,7 @@ describe('API validation, privacy, and persistence', () => {
       const reloaded = await storeB.get(exchange.id);
       expect(reloaded).not.toBeNull();
       expect(reloaded!.status).toBe('draw_generated');
+      expect(reloaded!.version).toBe(5);
       expect(reloaded!.participants).toHaveLength(3);
       expect(reloaded!.assignments).not.toBeNull();
       expect(await storeA.list()).toHaveLength(1);
@@ -208,8 +231,12 @@ describe('API validation, privacy, and persistence', () => {
     }
   });
 
-  it('serves stored and live benchmark endpoints with validation', async () => {
-    const api = createApiHandler({ store: new MemoryExchangeStore(), storageName: 'memory' });
+  it('serves stored and live benchmark endpoints in dev with validation', async () => {
+    const api = createApiHandler({
+      store: new MemoryExchangeStore(),
+      storageName: 'memory',
+      isProduction: false
+    });
 
     const latestRes = await api({
       method: 'GET',
@@ -230,16 +257,24 @@ describe('API validation, privacy, and persistence', () => {
       method: 'POST',
       path: '/api/benchmarks/run',
       headers: {},
-      body: { trials: 15, participantCount: 6, repairReadySamples: 20, lockedFraction: 0.3, mutualExclusionPairs: 1 }
+      body: {
+        trials: 15,
+        participantCount: 6,
+        repairReadySamples: 20,
+        lockedFraction: 0.3,
+        mutualExclusionPairs: 1
+      }
     });
     expect(liveRun.status).toBe(200);
-    const body = liveRun.body as { source: string; report: { config: { trials: number } } };
+    const body = (liveRun.body as {
+      data: { source: string; report: { config: { trials: number } } };
+    }).data;
     expect(body.source).toBe('live');
     expect(body.report.config.trials).toBe(15);
   });
 
   it('handles malformed JSON requests cleanly in HTTP server', async () => {
-    const server = createNodeServer({ storage: 'memory' });
+    const server = createNodeServer({ storage: 'memory', isProduction: false });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     const port = typeof address === 'object' && address ? address.port : 0;
@@ -251,8 +286,9 @@ describe('API validation, privacy, and persistence', () => {
         body: '{bad json'
       });
       expect(res.status).toBe(400);
-      const body = (await res.json()) as { error: { code: string } };
+      const body = (await res.json()) as { error: { code: string; requestId: string } };
       expect(body.error.code).toBe('INVALID_JSON');
+      expect(body.error.requestId).toBeTruthy();
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close(err => (err ? reject(err) : resolve()))
@@ -261,17 +297,20 @@ describe('API validation, privacy, and persistence', () => {
   });
 
   it('exposes repair outcomes without revealing recipient names', async () => {
-    const api = createApiHandler({ store: new MemoryExchangeStore(), storageName: 'memory' });
+    const api = createApiHandler({
+      store: new MemoryExchangeStore(),
+      storageName: 'memory',
+      isProduction: false
+    });
     const created = await api({
       method: 'POST',
       path: '/api/exchanges',
       headers: {},
       body: { name: 'Privacy Test' }
     });
-    const { exchange, organizerToken } = created.body as {
-      exchange: ExchangeView;
-      organizerToken: string;
-    };
+    const { exchange, organizerToken } = (created.body as {
+      data: { exchange: ExchangeView; organizerToken: string };
+    }).data;
 
     const participantIds: string[] = [];
     for (const name of ['P1', 'P2', 'P3', 'P4']) {
@@ -281,7 +320,9 @@ describe('API validation, privacy, and persistence', () => {
         headers: { 'x-organizer-token': organizerToken },
         body: { name }
       });
-      participantIds.push((p.body as { participant: { id: string } }).participant.id);
+      participantIds.push(
+        (p.body as { data: { participant: { id: string } } }).data.participant.id
+      );
     }
 
     await api({
@@ -298,7 +339,9 @@ describe('API validation, privacy, and persistence', () => {
       body: { participantId: participantIds[0] }
     });
     expect(dropRes.status).toBe(200);
-    const dropBody = dropRes.body as { exchange: ExchangeView; repairOutcome: RepairOutcomeView };
+    const dropBody = (dropRes.body as {
+      data: { exchange: ExchangeView; repairOutcome: RepairOutcomeView };
+    }).data;
     expect(dropBody.repairOutcome.success).toBe(true);
     expect(JSON.stringify(dropBody)).not.toContain('"assignments"');
   });

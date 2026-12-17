@@ -14,6 +14,7 @@ export interface PublicParticipantView {
   status: 'active' | 'dropped_out';
   giftLocked: boolean;
   giftLockedAt: string | null;
+  tokenRevoked?: boolean;
 }
 
 export interface ExclusionRule {
@@ -45,6 +46,7 @@ export interface DrawMetadata {
 
 export interface ExchangeView {
   id: string;
+  version: number;
   name: string;
   details: string;
   status: ExchangeStatus;
@@ -61,6 +63,7 @@ export interface ExchangeView {
 
 export interface ExchangeSummaryView {
   id: string;
+  version: number;
   name: string;
   details: string;
   status: ExchangeStatus;
@@ -137,6 +140,16 @@ export interface BenchmarkComparisonReport {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
+interface ApiEnvelope<T> {
+  data?: T;
+  requestId?: string;
+  error?: {
+    code?: string;
+    message?: string;
+    requestId?: string;
+  };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -145,16 +158,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {})
     }
   });
-  const payload = (await res.json()) as T & { error?: { message?: string } };
+  const payload = (await res.json()) as ApiEnvelope<T>;
   if (!res.ok) {
     throw new Error(payload?.error?.message ?? `Request failed (${res.status})`);
   }
-  return payload;
+  return (payload.data ?? payload) as T;
 }
 
 export const apiClient = {
-  listExchanges: () => request<{ exchanges: ExchangeSummaryView[] }>('/api/exchanges'),
-  getExchange: (id: string) => request<{ exchange: ExchangeView }>(`/api/exchanges/${encodeURIComponent(id)}`),
+  getExchange: (id: string, organizerToken: string) =>
+    request<{ exchange: ExchangeView }>(`/api/exchanges/${encodeURIComponent(id)}`, {
+      headers: { 'X-Organizer-Token': organizerToken }
+    }),
   createExchange: (name: string, details: string) =>
     request<{ exchange: ExchangeView; organizerToken: string }>('/api/exchanges', {
       method: 'POST',
@@ -175,6 +190,30 @@ export const apiClient = {
       `/api/exchanges/${encodeURIComponent(exchangeId)}/participants/${encodeURIComponent(participantId)}`,
       {
         method: 'DELETE',
+        headers: { 'X-Organizer-Token': organizerToken }
+      }
+    ),
+  rotateOrganizerToken: (exchangeId: string, organizerToken: string) =>
+    request<{ exchangeId: string; organizerToken: string }>(
+      `/api/exchanges/${encodeURIComponent(exchangeId)}/rotate-organizer-token`,
+      {
+        method: 'POST',
+        headers: { 'X-Organizer-Token': organizerToken }
+      }
+    ),
+  rotateParticipantToken: (exchangeId: string, organizerToken: string, participantId: string) =>
+    request<{ participantId: string; participantToken: string }>(
+      `/api/exchanges/${encodeURIComponent(exchangeId)}/participants/${encodeURIComponent(participantId)}/rotate-token`,
+      {
+        method: 'POST',
+        headers: { 'X-Organizer-Token': organizerToken }
+      }
+    ),
+  revokeParticipantToken: (exchangeId: string, organizerToken: string, participantId: string) =>
+    request<{ exchange: ExchangeView }>(
+      `/api/exchanges/${encodeURIComponent(exchangeId)}/participants/${encodeURIComponent(participantId)}/revoke-token`,
+      {
+        method: 'POST',
         headers: { 'X-Organizer-Token': organizerToken }
       }
     ),
@@ -215,6 +254,11 @@ export const apiClient = {
     }),
   completeExchange: (exchangeId: string, organizerToken: string) =>
     request<{ exchange: ExchangeView }>(`/api/exchanges/${encodeURIComponent(exchangeId)}/complete`, {
+      method: 'POST',
+      headers: { 'X-Organizer-Token': organizerToken }
+    }),
+  recoverFromRepairFailure: (exchangeId: string, organizerToken: string) =>
+    request<{ exchange: ExchangeView }>(`/api/exchanges/${encodeURIComponent(exchangeId)}/recover`, {
       method: 'POST',
       headers: { 'X-Organizer-Token': organizerToken }
     }),

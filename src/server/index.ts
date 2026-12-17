@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { createApiHandler } from './app.ts';
+import { validateRuntimeConfig } from './config.ts';
+import { DynamoExchangeStore } from './dynamoStore.ts';
 import { FileExchangeStore, MemoryExchangeStore } from './store.ts';
 
-const MAX_BODY_BYTES = 1024 * 1024;
+export const MAX_BODY_BYTES = 1024 * 1024;
 
 function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolvePromise, rejectPromise) => {
@@ -49,6 +52,8 @@ const MIME_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon'
 };
 
@@ -57,9 +62,8 @@ function tryServeStatic(distDir: string, reqPath: string, res: ServerResponse): 
   const target = resolve(distDir, `.${safePath}`);
   if (!target.startsWith(distDir)) return false;
 
-  const filePath = existsSync(target) && statSync(target).isFile()
-    ? target
-    : join(distDir, 'index.html');
+  const filePath =
+    existsSync(target) && statSync(target).isFile() ? target : join(distDir, 'index.html');
 
   if (!existsSync(filePath)) return false;
   const ext = extname(filePath);
@@ -69,25 +73,50 @@ function tryServeStatic(distDir: string, reqPath: string, res: ServerResponse): 
 }
 
 export function createNodeServer(options?: {
-  storage?: 'memory' | 'file';
+  storage?: 'memory' | 'file' | 'dynamodb';
   dataDir?: string;
+  dynamoTable?: string;
   serveStatic?: boolean;
   distDir?: string;
+  allowedOrigins?: string[];
+  isProduction?: boolean;
+  liveBenchmarksEnabled?: boolean;
+  adminApiToken?: string;
 }) {
-  const storageMode = options?.storage ?? (process.env.STORAGE_DRIVER === 'memory' ? 'memory' : 'file');
-  const store = storageMode === 'memory'
-    ? new MemoryExchangeStore()
-    : new FileExchangeStore(options?.dataDir ?? process.env.DATA_DIR);
+  const config = validateRuntimeConfig(
+    {
+      ...process.env,
+      ...(options?.storage ? { STORAGE_DRIVER: options.storage } : {}),
+      ...(options?.dataDir ? { DATA_DIR: options.dataDir } : {}),
+      ...(options?.dynamoTable ? { DYNAMODB_TABLE: options.dynamoTable } : {}),
+      ...(options?.serveStatic !== undefined ? { SERVE_STATIC: String(options.serveStatic) } : {}),
+      ...(options?.isProduction !== undefined
+        ? { NODE_ENV: options.isProduction ? 'production' : 'development' }
+        : {})
+    },
+    'node'
+  );
+
+  const store =
+    config.storageDriver === 'memory'
+      ? new MemoryExchangeStore()
+      : config.storageDriver === 'dynamodb'
+        ? new DynamoExchangeStore(config.dynamoTable!)
+        : new FileExchangeStore(config.dataDir);
 
   const handleApi = createApiHandler({
     store,
-    storageName: storageMode
+    storageName: config.storageDriver,
+    allowedOrigins: options?.allowedOrigins ?? config.allowedOrigins,
+    isProduction: options?.isProduction ?? config.isProduction,
+    liveBenchmarksEnabled: options?.liveBenchmarksEnabled ?? config.liveBenchmarksEnabled,
+    adminApiToken: options?.adminApiToken ?? config.adminApiToken
   });
 
-  const serveStatic = options?.serveStatic ?? process.env.SERVE_STATIC === 'true';
   const distDir = resolve(options?.distDir ?? resolve(process.cwd(), 'dist'));
 
   return createServer(async (req, res) => {
+    const requestId = randomUUID();
     const urlPath = (req.url ?? '/').split('?')[0];
 
     if (urlPath.startsWith('/api/')) {
@@ -97,13 +126,21 @@ export function createNodeServer(options?: {
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
         const status = msg === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
-        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({
-          error: {
-            code: status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON',
-            message: status === 413 ? 'Request body too large.' : 'Malformed JSON request body.'
-          }
-        }));
+        const code = status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON';
+        res.writeHead(status, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'X-Request-Id': requestId
+        });
+        res.end(
+          JSON.stringify({
+            error: {
+              code,
+              message:
+                status === 413 ? 'Request body exceeds 1 MB limit.' : 'Malformed JSON request body.',
+              requestId
+            }
+          })
+        );
         return;
       }
 
@@ -116,7 +153,8 @@ export function createNodeServer(options?: {
         method: req.method ?? 'GET',
         path: urlPath,
         headers,
-        body: parsedBody
+        body: parsedBody,
+        requestId
       });
 
       res.writeHead(result.status, result.headers);
@@ -124,20 +162,33 @@ export function createNodeServer(options?: {
       return;
     }
 
-    if (serveStatic && tryServeStatic(distDir, urlPath, res)) {
+    if (config.serveStatic && tryServeStatic(distDir, urlPath, res)) {
       return;
     }
 
-    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found.' } }));
+    res.writeHead(404, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Request-Id': requestId
+    });
+    res.end(
+      JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found.', requestId } })
+    );
   });
 }
 
-const isEntrypoint = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+const isEntrypoint =
+  process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
 if (isEntrypoint) {
-  const port = Number(process.env.PORT ?? 3001);
+  const config = validateRuntimeConfig(process.env, 'node');
   const server = createNodeServer();
-  server.listen(port, () => {
-    console.log(`Secret Santa, Sorted API listening on http://localhost:${port}`);
+  server.listen(config.port, () => {
+    console.log(
+      JSON.stringify({
+        level: 'info',
+        event: 'server_started',
+        port: config.port,
+        storage: config.storageDriver
+      })
+    );
   });
 }

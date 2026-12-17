@@ -36,41 +36,46 @@ Participants can mark their gift as purchased (`giftLocked: true`):
 
 ## 4. System Architecture
 
-- **Server-Side Engine (`src/engine/`)**: Matching (`draw.ts`), repair (`repair.ts`), benchmarking (`benchmark.ts`), and domain types (`types.ts`). Uses `node:crypto` and is never imported into the browser bundle (enforced by `src/test/bundleBoundary.test.ts` and `tsconfig.app.json`).
-- **Backend Service & Storage (`src/server/`)**:
-  - `service.ts`: Exchange lifecycle state machine (`draft` → `ready_for_draw` → `draw_generated` → `active` → `participant_dropped_out` → `repair_completed` / `repair_failed` → `completed`), validation, token hashing (SHA-256 + `timingSafeEqual`), and event history.
-  - `store.ts` & `dynamoStore.ts`: `ExchangeStore` interface with `MemoryExchangeStore` (tests), `FileExchangeStore` (atomic local JSON persistence), and `DynamoExchangeStore` (AWS DynamoDB adapter).
-  - `app.ts`, `index.ts`, `lambda.ts`: Shared framework-free API handler running on both local Node HTTP and AWS Lambda HTTP API v2.
-- **Minimal Functional Frontend (`src/App.tsx`, `src/client/api.ts`)**: Presentation and API calls only. Secret assignments are never placed in URLs, `localStorage`, `sessionStorage`, or logs.
+See [docs/backend-architecture.md](docs/backend-architecture.md) and [docs/backend-audit.md](docs/backend-audit.md) for the full architecture diagram, concurrency model, DynamoDB schema limits, and security audit.
+
+- **Server-Side Engine (`src/engine/`)**: Matching (`draw.ts`), repair (`repair.ts`), benchmarking (`benchmark.ts`), and domain types (`types.ts`). Never imported into the browser bundle (enforced by `src/test/bundleBoundary.test.ts` and `tsconfig.app.json`).
+- **Hardened Backend Service & Storage (`src/server/`)**:
+  - `service.ts`, `errors.ts`: Optimistic concurrency control (`version` + `ConcurrencyError`), bounded retries only for safe lock updates, explicit item-size limits (`100` participants, `500` exclusions, `300` events), SHA-256 token hashing with `timingSafeEqual`, token rotation/revocation, and deliberate `repair_failed` recovery.
+  - `store.ts` & `dynamoStore.ts`: `MemoryExchangeStore` (tests), serialized `FileExchangeStore` (local dev), and `DynamoExchangeStore` (conditional `PutCommand`, paginated `ScanCommand`, conditional `DeleteCommand`).
+  - `app.ts`, `config.ts`, `logger.ts`, `index.ts`, `lambda.ts`: Unified `{ data, requestId }` / `{ error: { code, message, requestId } }` responses, 1 MB body limit in both Node and Lambda, strict production CORS & env validation, production-gated live benchmarks, and secret-redacted structured logging.
 
 ## 5. API Overview
 
+All success responses follow `{ data, requestId }` and error responses follow `{ error: { code, message, requestId } }`.
+
 | Method & Path | Auth | Description |
 | --- | --- | --- |
-| `GET /api/health` | Public | Health check and storage driver status |
-| `GET /api/exchanges` | Public | List non-secret exchange summaries |
+| `GET /api/health` | Public | Health check and storage/environment status |
+| `GET /api/benchmarks/latest` | Public | Static stored benchmark report (`benchmarks/latest.json`) |
+| `POST /api/benchmarks/run` | Disabled in prod unless `ENABLE_LIVE_BENCHMARKS=true` + `X-Admin-Token` | Run live comparison benchmark |
 | `POST /api/exchanges` | Public | Create exchange; returns `organizerToken` once |
-| `GET /api/exchanges/:id` | Public | Sanitized exchange view (no assignments, no token hashes) |
+| `GET /api/exchanges/:id` | `X-Organizer-Token` | Sanitized exchange view (no assignments, no token hashes) |
+| `POST /api/exchanges/:id/rotate-organizer-token` | `X-Organizer-Token` | Rotate organizer token & revoke old one |
 | `POST /api/exchanges/:id/participants` | `X-Organizer-Token` | Add unique participant; returns `participantToken` once |
 | `DELETE /api/exchanges/:id/participants/:pid` | `X-Organizer-Token` | Remove participant (pre-draw only) |
-| `POST /api/exchanges/:id/participants/:pid/rotate-token` | `X-Organizer-Token` | Rotate a participant's private access token |
+| `POST /api/exchanges/:id/participants/:pid/rotate-token` | `X-Organizer-Token` | Rotate participant token & revoke old one |
+| `POST /api/exchanges/:id/participants/:pid/revoke-token` | `X-Organizer-Token` | Revoke participant token |
 | `POST /api/exchanges/:id/exclusions` | `X-Organizer-Token` | Add one-way or mutual exclusion (pre-draw only) |
 | `DELETE /api/exchanges/:id/exclusions` | `X-Organizer-Token` | Remove exclusion (pre-draw only) |
 | `POST /api/exchanges/:id/draw` | `X-Organizer-Token` | Generate repair-ready draw (`samples` default `200`) |
 | `POST /api/exchanges/:id/activate` | `X-Organizer-Token` | Transition exchange to `active` |
 | `POST /api/exchanges/:id/complete` | `X-Organizer-Token` | Transition exchange to `completed` |
+| `POST /api/exchanges/:id/recover` | `X-Organizer-Token` | Reset `repair_failed` exchange to pre-draw setup |
 | `POST /api/exchanges/:id/dropouts` | `X-Organizer-Token` | Process single participant dropout & BFS repair |
 | `GET /api/exchanges/:id/assignment` | `X-Participant-Token` | View only the authenticated participant's recipient |
 | `POST /api/exchanges/:id/lock` | `X-Participant-Token` | Mark/unmark the authenticated participant's gift as bought |
-| `GET /api/benchmarks/latest` | Public | Return stored benchmark report (`benchmarks/latest.json`) |
-| `POST /api/benchmarks/run` | Public | Run live comparison benchmark with custom parameters |
 
 ## 6. Local Setup & Commands
 
-Requires **Node.js 22+** (tested on Node `v26.15.0` with native TypeScript execution).
+Requires **Node.js 22+** (tested on Node `v26.15.0`).
 
 ```bash
-npm install
+npm ci
 ```
 
 Run the backend API server and Vite frontend in two terminals:
@@ -96,20 +101,23 @@ SERVE_STATIC=true npm start
 See `.env.example`:
 
 - `PORT` (default `3001`): Local API server port.
-- `STORAGE_DRIVER` (`file` or `memory`, default `file`): Local storage backend.
+- `STORAGE_DRIVER` (`file`, `memory`, or `dynamodb`; default `file` locally, `dynamodb` in Lambda).
 - `DATA_DIR` (default `.data`): Directory for atomic JSON persistence.
 - `SERVE_STATIC` (`true` or `false`, default `false`): Serve `dist/` from Node HTTP server.
-- `ALLOWED_ORIGIN` (default `*` in local dev): CORS `Access-Control-Allow-Origin`.
+- `ALLOWED_ORIGIN`: Comma-separated origin allowlist. Required HTTPS origin in production (`*` forbidden).
+- `ENABLE_LIVE_BENCHMARKS` (`true` or `false`): Disabled by default in production (`NODE_ENV=production` / Lambda).
+- `ADMIN_API_TOKEN`: Required if `ENABLE_LIVE_BENCHMARKS=true` in production.
+- `EXPOSE_PUBLIC_BENCHMARKS` (default `true`): Controls `GET /api/benchmarks/latest`.
 - `VITE_API_BASE_URL` (optional): API Gateway URL when hosting frontend separately on Amplify.
-- `DYNAMODB_TABLE` (AWS Lambda): DynamoDB table name for `DynamoExchangeStore`.
+- `DYNAMODB_TABLE` (required in Lambda/DynamoDB mode): DynamoDB table name.
 
-### Test Commands
+### Test & Build Commands
 
 ```bash
-npm test            # Run all Vitest unit, API, lifecycle, benchmark, and isolation tests
-npm run build       # TypeScript check (tsc -b) + Vite production build
-npm run build:server # Compile server + engine TypeScript to dist-server/
-npm run benchmark   # Run reproducible benchmark and write benchmarks/latest.json
+npm test             # Run all Vitest suites (engine, benchmark, concurrency, DynamoDB, API, security, lifecycle, UI, isolation)
+npm run build        # TypeScript check (tsc -b) + Vite production build
+npm run build:server # Compile server + Lambda package manifest to dist-server/
+npm run benchmark    # Run reproducible benchmark and write benchmarks/latest.json
 ```
 
 ## 7. Benchmark Methodology & Measured Results
@@ -132,46 +140,35 @@ The reproducible runner (`src/scripts/runBenchmark.ts`) compares ordinary valid 
 | Avg blocked direct handovers | 1.6033 | 0.0000 |
 | Change distribution | `{"1": 259, "2": 41}` | `{"1": 300}` |
 
-To reproduce with custom parameters:
-
-```bash
-npm run benchmark -- --trials=300 --participants=12 --samples=200 --locked=0.4 --couples=3
-```
-
-### Illustrative Example (Not Measured Benchmark Data)
-
-> **Illustrative example only:** Consider 4 participants (`Alice, Bob, Carol, Dan`) with no exclusions, where `Bob` drops out:
-> - **Conventional draw** `Alice -> Bob, Bob -> Alice, Carol -> Dan, Dan -> Carol`: `Alice` cannot directly take `Bob`'s recipient (`Alice` herself), forcing a 2-giver repair (`Alice` and `Carol`/`Dan`)—which fails completely if `Carol` and `Dan` have already locked their gifts.
-> - **Repair-ready draw** `Alice -> Bob, Bob -> Carol, Carol -> Dan, Dan -> Alice`: `Alice` directly takes `Carol` in a 1-change repair even if `Alice`, `Carol`, and `Dan` all marked their gifts as purchased.
-
-## 8. AWS Deployment Instructions
+## 8. AWS Deployment Instructions & Status
 
 This repository includes:
 - `amplify.yml` for **AWS Amplify Hosting** (builds `dist/` via `npm run build`).
-- `template.yaml` (AWS SAM) + `src/server/lambda.ts` + `src/server/dynamoStore.ts` for **AWS Lambda + HTTP API + DynamoDB**.
+- `template.yaml` (AWS SAM) + `src/server/lambda.ts` + `src/server/dynamoStore.ts` + `dist-server/package.json` for **AWS Lambda + HTTP API (with throttling & strict CORS) + DynamoDB**.
+- `.github/workflows/ci.yml` for automated CI on `main` and `feature/**` branches.
 
-> **Deployment status**: AWS credentials are not configured in the local development environment, so live AWS deployment has not been executed yet.
+> **Deployment status**: Neither `aws` CLI nor `sam` CLI / AWS credentials are installed or configured in this local environment, so live AWS deployment has not been executed.
 
-Remaining deployment steps once AWS CLI & SAM CLI credentials are configured:
+Remaining deployment steps once AWS CLI, SAM CLI, and AWS credentials are configured:
 
-1. Build the server bundle and deploy the SAM backend:
+1. Build the server artifact, validate, and deploy the SAM backend (replacing `<YOUR-AMPLIFY-HTTPS-ORIGIN>`):
    ```bash
    npm run build:server
+   sam validate --lint
    sam build
-   sam deploy --guided --stack-name secret-santa-sorted
+   sam deploy --guided --stack-name secret-santa-sorted --parameter-overrides AllowedOrigin=https://<YOUR-AMPLIFY-HTTPS-ORIGIN>
    ```
 2. Copy the `ApiEndpoint` output URL from the SAM stack.
-3. In **AWS Amplify Console**, connect the GitHub repository `secret-santa-sorted` (`main` branch), keep `amplify.yml`, and set the environment variable `VITE_API_BASE_URL` to the SAM `ApiEndpoint` URL.
-4. Set `AllowedOrigin` on the SAM stack to your Amplify app domain.
+3. In **AWS Amplify Console**, connect `mitali-salhotra10/secret-santa-sorted` (`main` branch), keep `amplify.yml`, and set `VITE_API_BASE_URL` to the SAM `ApiEndpoint` URL.
 
 ## 9. Known Limitations
 
-- Single-dropout repair handles one dropout event per call (multiple sequential dropouts are supported as separate dropout actions, though each repair optimizes for the current state).
-- If many givers are locked and exclusions are tight, no valid repair preserving other locked gifts may exist (`repair_failed`).
-- `FileExchangeStore` is single-process local persistence intended for local dev/testing; production multi-instance deployment should use `DynamoExchangeStore` on AWS Lambda.
-- The frontend is intentionally unpolished (functional MVP only, ready for the UI and visual design phase).
+- Single-dropout repair handles one dropout event per call (sequential dropouts are supported across calls).
+- If many givers are locked and exclusions are tight, no valid repair preserving other locked gifts may exist (`repair_failed`), in which case the organizer can explicitly reset via `POST /api/exchanges/:id/recover`.
+- Participant access tokens are delivered manually by the organizer; no email/SMS delivery provider is configured.
+- In-memory rate limiting is intentionally not used in Lambda; API Gateway HTTP API throttling protects production endpoints.
 
 ## 10. AI Tools Used During Development
 
 - ChatGPT (initial scaffold drafting disclosure from the starter repository).
-- Gemini (via Antigravity) for repository completion, matching-engine hardening, benchmark runner, backend API/storage, tests, and documentation.
+- Gemini (via Antigravity) for repository completion, matching-engine hardening, benchmark runner, UI/motion implementation, backend hardening, tests, CI, and documentation.

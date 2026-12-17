@@ -42,6 +42,17 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
     expect(drawn.status).toBe('draw_generated');
     expect(drawn.drawMetadata?.sampledValidDraws).toBe(100);
 
+    // Cannot add participants or modify exclusions after draw generation
+    await expect(
+      service.addParticipant(created.id, organizerToken, { name: 'Frank' })
+    ).rejects.toMatchObject({ statusCode: 409, code: 'INVALID_STATE' });
+    await expect(
+      service.addExclusion(created.id, organizerToken, {
+        giverId: ids.Carol,
+        recipientId: ids.Dan
+      })
+    ).rejects.toMatchObject({ statusCode: 409, code: 'INVALID_STATE' });
+
     // Activate exchange
     const active = await service.activateExchange(created.id, organizerToken);
     expect(active.status).toBe('active');
@@ -53,11 +64,9 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
       expect(view.recipient).not.toBeNull();
       initialRecipientByName[name] = view.recipient!.name;
     }
-    // Exclusions respected
     expect(initialRecipientByName.Alice).not.toBe('Bob');
     expect(initialRecipientByName.Bob).not.toBe('Alice');
 
-    // Identify Carol's Santa and mark BOTH Carol's Santa AND another giver as giftLocked!
     const carolSantaName = Object.keys(initialRecipientByName).find(
       name => initialRecipientByName[name] === 'Carol'
     )!;
@@ -79,14 +88,12 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
     expect(dropoutResult.exchange.status).toBe('repair_completed');
     expect(dropoutResult.repairOutcome.changedGiversCount).toBeGreaterThanOrEqual(1);
     expect(dropoutResult.repairOutcome.changedGiverNames).toContain(carolSantaName);
-    // Locked other giver must NEVER be displaced!
     expect(dropoutResult.repairOutcome.changedGiverNames).not.toContain(otherGiverName);
 
     const otherAfter = await service.getParticipantAssignment(created.id, tokens[otherGiverName]);
     expect(otherAfter.recipient!.name).toBe(initialRecipientByName[otherGiverName]);
     expect(otherAfter.participant.giftLocked).toBe(true);
 
-    // Carol's Santa has a valid new recipient (not Carol, not self) and lock reset for the new gift
     const santaAfter = await service.getParticipantAssignment(created.id, tokens[carolSantaName]);
     expect(santaAfter.recipient).not.toBeNull();
     expect(santaAfter.recipient!.name).not.toBe('Carol');
@@ -101,7 +108,7 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
       code: 'PARTICIPANT_DROPPED_OUT'
     });
 
-    // Repeated dropout of Carol is blocked (prevents assignment corruption)
+    // Repeated dropout of Carol is blocked
     await expect(
       service.processDropout(created.id, organizerToken, { participantId: ids.Carol })
     ).rejects.toMatchObject({
@@ -115,6 +122,10 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
     await expect(
       service.processDropout(created.id, organizerToken, { participantId: ids.Alice })
     ).rejects.toBeInstanceOf(AppError);
+    await expect(service.activateExchange(created.id, organizerToken)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'INVALID_STATE'
+    });
   });
 
   it('prevents draw generation when exclusions make matching impossible and recovers when removed', async () => {
@@ -128,7 +139,6 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
       ids.push(added.participant.id);
     }
 
-    // Forbid A->B and A->C so A has no valid recipient
     await service.addExclusion(exchange.id, organizerToken, { giverId: ids[0], recipientId: ids[1] });
     const blocked = await service.addExclusion(exchange.id, organizerToken, {
       giverId: ids[0],
@@ -141,7 +151,6 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
       statusCode: 409
     });
 
-    // Remove one exclusion -> becomes ready_for_draw
     const unblocked = await service.removeExclusion(exchange.id, organizerToken, {
       giverId: ids[0],
       recipientId: ids[2]
@@ -150,28 +159,31 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
     expect(unblocked.status).toBe('ready_for_draw');
   });
 
-  it('transitions to repair_failed safely without corrupting assignments when locks block all repairs', async () => {
+  it('handles repair_failed safely without corrupting assignments and supports deliberate organizer recovery', async () => {
     const store = new MemoryExchangeStore();
     const service = new ExchangeService(store);
     const { exchange, organizerToken } = await service.createExchange({ name: 'Deadlock Test' });
 
     const ids: Record<string, string> = {};
     const tokens: Record<string, string> = {};
-    for (const name of ['A', 'B', 'C']) {
+    for (const name of ['A', 'B', 'C', 'D']) {
       const added = await service.addParticipant(exchange.id, organizerToken, { name });
       ids[name] = added.participant.id;
       tokens[name] = added.participantToken;
     }
 
-    // Force a single valid 3-cycle A->B->C->A by banning reverse edges
+    // Force a single valid 4-cycle A->B->C->D->A by restricting every participant
     await service.addExclusion(exchange.id, organizerToken, { giverId: ids.A, recipientId: ids.C });
+    await service.addExclusion(exchange.id, organizerToken, { giverId: ids.A, recipientId: ids.D });
     await service.addExclusion(exchange.id, organizerToken, { giverId: ids.B, recipientId: ids.A });
+    await service.addExclusion(exchange.id, organizerToken, { giverId: ids.B, recipientId: ids.D });
+    await service.addExclusion(exchange.id, organizerToken, { giverId: ids.C, recipientId: ids.A });
     await service.addExclusion(exchange.id, organizerToken, { giverId: ids.C, recipientId: ids.B });
+    await service.addExclusion(exchange.id, organizerToken, { giverId: ids.D, recipientId: ids.B });
+    await service.addExclusion(exchange.id, organizerToken, { giverId: ids.D, recipientId: ids.C });
 
     await service.generateDraw(exchange.id, organizerToken, { samples: 20 });
 
-    // If B drops out, A->C is forbidden! Only C (owner of A) could be reassigned,
-    // wait: A->A is self, so NO valid repair exists at all with 2 remaining participants & exclusions!
     const storedBefore = await store.get(exchange.id);
     const outcome = await service.processDropout(exchange.id, organizerToken, {
       participantId: ids.B
@@ -182,9 +194,19 @@ describe('Exchange lifecycle, locks, and dropout repair integration', () => {
     const storedAfter = await store.get(exchange.id);
     expect(storedAfter!.assignments).toEqual(storedBefore!.assignments);
 
-    // Cannot run another dropout after repair_failed
+    // Normal mutations are blocked in repair_failed
     await expect(
       service.processDropout(exchange.id, organizerToken, { participantId: ids.A })
     ).rejects.toMatchObject({ statusCode: 409, code: 'INVALID_STATE' });
+    await expect(service.setGiftLock(exchange.id, tokens.A, true)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'INVALID_STATE'
+    });
+
+    // Deliberate organizer recovery resets to setup with remaining 3 active participants
+    const recovered = await service.recoverFromRepairFailure(exchange.id, organizerToken);
+    expect(recovered.hasAssignments).toBe(false);
+    expect(recovered.events.some(e => e.type === 'exchange_recovered')).toBe(true);
+    expect(recovered.participants.find(p => p.id === ids.B)?.status).toBe('dropped_out');
   });
 });

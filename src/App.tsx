@@ -67,13 +67,19 @@ export function App() {
   const [benchLocked, setBenchLocked] = useState(0.4);
   const [benchCouples, setBenchCouples] = useState(3);
 
-  async function refreshExchanges() {
-    try {
-      const res = await apiClient.listExchanges();
-      setExchanges(res.exchanges);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load your exchanges.');
-    }
+  function syncSessionSummary(updated: ExchangeView) {
+    const summary: ExchangeSummaryView = {
+      id: updated.id,
+      version: updated.version,
+      name: updated.name,
+      details: updated.details,
+      status: updated.status,
+      participantCount: updated.participants.length,
+      activeParticipantCount: updated.participants.filter(p => p.status === 'active').length,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt
+    };
+    setExchanges(prev => [summary, ...prev.filter(item => item.id !== updated.id)]);
   }
 
   async function loadLatestBenchmark() {
@@ -90,7 +96,6 @@ export function App() {
   }
 
   useEffect(() => {
-    void refreshExchanges();
     void loadLatestBenchmark();
   }, []);
 
@@ -126,7 +131,7 @@ export function App() {
       setNewName('');
       setNewDetails('');
       setNotice(`Created "${res.exchange.name}"! Add your friends below.`);
-      await refreshExchanges();
+      syncSessionSummary(res.exchange);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create exchange.');
     }
@@ -135,10 +140,11 @@ export function App() {
   async function handleSelectExchange(id: string) {
     clearMessages();
     try {
-      const res = await apiClient.getExchange(id);
+      const res = await apiClient.getExchange(id, organizerToken);
       setExchange(res.exchange);
       setLookupExchangeId(res.exchange.id);
       setRepairOutcome(null);
+      syncSessionSummary(res.exchange);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load exchange.');
     }
@@ -154,7 +160,7 @@ export function App() {
       setIssuedTokens(prev => ({ ...prev, [res.participant.id]: res.participantToken }));
       setParticipantName('');
       setNotice(`Added ${res.participant.name}! Their private gift token is ready.`);
-      await refreshExchanges();
+      syncSessionSummary(res.exchange);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add friend.');
     }
@@ -167,7 +173,7 @@ export function App() {
       const res = await apiClient.removeParticipant(exchange.id, organizerToken, participantId);
       setExchange(res.exchange);
       setNotice('Removed from the list.');
-      await refreshExchanges();
+      syncSessionSummary(res.exchange);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not remove friend.');
     }
@@ -216,7 +222,7 @@ export function App() {
     const res = await apiClient.generateDraw(exchange.id, organizerToken, drawSamples);
     setExchange(res.exchange);
     setNotice('Names are drawn! Hand out the private tokens so everyone can unwrap their gift box.');
-    await refreshExchanges();
+    syncSessionSummary(res.exchange);
   }
 
   async function handleActivate() {
@@ -226,7 +232,7 @@ export function App() {
       const res = await apiClient.activateExchange(exchange.id, organizerToken);
       setExchange(res.exchange);
       setNotice('Swap is live — happy shopping!');
-      await refreshExchanges();
+      syncSessionSummary(res.exchange);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not mark swap active.');
     }
@@ -239,7 +245,7 @@ export function App() {
       const res = await apiClient.completeExchange(exchange.id, organizerToken);
       setExchange(res.exchange);
       setNotice('Party complete! Thanks for playing.');
-      await refreshExchanges();
+      syncSessionSummary(res.exchange);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not complete exchange.');
     }
@@ -257,7 +263,7 @@ export function App() {
           ? `All fixed! Only ${res.repairOutcome.changedGiversCount} person(s) needed a new match.`
           : `Could not fix cleanly: ${res.repairOutcome.reason ?? 'No valid match found.'}`
       );
-      await refreshExchanges();
+      syncSessionSummary(res.exchange);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not process dropout.');
     }
@@ -281,9 +287,10 @@ export function App() {
     try {
       const res = await apiClient.setGiftLock(lookupExchangeId, participantToken, locked);
       setAssignmentView(res.assignment);
-      if (exchange && exchange.id === lookupExchangeId) {
-        const refreshed = await apiClient.getExchange(exchange.id);
+      if (exchange && exchange.id === lookupExchangeId && organizerToken) {
+        const refreshed = await apiClient.getExchange(exchange.id, organizerToken);
         setExchange(refreshed.exchange);
+        syncSessionSummary(refreshed.exchange);
       }
       setNotice(locked ? 'Locked! Your match is safe even if someone drops out.' : 'Gift unlocked.');
     } catch (err) {
