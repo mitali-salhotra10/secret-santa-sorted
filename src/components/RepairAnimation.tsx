@@ -58,46 +58,46 @@ function IllustrativeRepairWalkthrough() {
   const stepDescriptions: Record<number, string> = {
     0:
       scenario === 'repair-ready'
-        ? 'Initial repair-ready cycle: Alice → Bob → Carol → Dan → Alice (0 blocked direct handovers).'
-        : 'Initial conventional draw with mutual pairs: Alice ↔ Bob and Carol ↔ Dan.',
-    1: 'Bob drops out and is removed as both giver and recipient.',
+        ? 'Start: Alice gives to Bob, Bob gives to Carol, Carol gives to Dan, and Dan gives to Alice.'
+        : 'Old random draw: Alice and Bob got each other! Carol and Dan got each other too.',
+    1: 'Oh no — Bob has to drop out of the party!',
     2:
       scenario === 'repair-ready'
-        ? 'Alice (Bob’s Santa) needs a new recipient. Carol and Dan have locked their gifts.'
-        : 'Alice cannot take Bob’s recipient (Alice herself!). Carol or Dan would have to be displaced.',
+        ? 'Alice now has nobody to buy for. Carol and Dan already bought their gifts!'
+        : 'Alice cannot buy for herself! So Carol or Dan has to switch—even if they already bought a gift.',
     3:
       scenario === 'repair-ready'
-        ? 'One-change repair complete: Alice → Carol. Carol and Dan remain untouched!'
-        : 'Conventional draw requires a 2-giver repair (Alice → Dan, Carol → Alice) — and fails if Carol or Dan is locked.'
+        ? 'Fixed in 1 step! Alice simply buys for Carol. Carol and Dan keep their gifts untouched!'
+        : '2 people had to switch (Alice and Carol)—and if Carol locked her gift, the swap gets stuck!'
   };
 
   return (
     <div className={`repair-diagram-card ${reducedMotion ? 'is-static' : ''}`}>
       <div className="repair-card-header">
         <div>
-          <span className="mono-label">Illustrative Example · Not Measured Benchmark Data</span>
-          <h3>How Shortest Augmenting-Path Repair Works</h3>
+          <span className="mono-label">Example Story · Watch How A Dropout Gets Fixed</span>
+          <h3>Why our smart draw saves the party</h3>
         </div>
         <div className="btn-group">
           <button
             type="button"
-            className={scenario === 'repair-ready' ? 'btn-pine' : 'btn-secondary'}
+            className={scenario === 'repair-ready' ? 'btn-stitched-green' : 'btn-stitched-cream'}
             onClick={() => startSimulation('repair-ready')}
           >
-            Repair-Ready Draw (1 change)
+            ✨ Try Our Smart Draw (1 fix)
           </button>
           <button
             type="button"
-            className={scenario === 'conventional' ? 'btn-primary' : 'btn-secondary'}
+            className={scenario === 'conventional' ? 'btn-stitched-red' : 'btn-stitched-cream'}
             onClick={() => startSimulation('conventional')}
           >
-            Conventional Draw (2 changes / blocked)
+            🎲 Try Old Random Draw (gets messy)
           </button>
         </div>
       </div>
 
       <div className="repair-step-pills" aria-label="Animation steps">
-        {['1. Initial Draw', '2. Bob Drops Out', '3. Check Locks', '4. Repaired'].map((label, idx) => (
+        {['1. Start', '2. Bob Leaves', '3. Check Locks', '4. Fixed!'].map((label, idx) => (
           <button
             key={label}
             type="button"
@@ -120,19 +120,18 @@ function IllustrativeRepairWalkthrough() {
       >
         <defs>
           <marker id="arrow-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#244536" />
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2c5b41" />
           </marker>
           <marker id="arrow-gold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#c69137" />
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#e0ac4b" />
           </marker>
           <marker id="arrow-bright" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2e6b4f" />
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2d7a4d" />
           </marker>
         </defs>
 
         {scenario === 'repair-ready' ? (
           <>
-            {/* Original edges */}
             <line
               x1="120" y1="60" x2="245" y2="60"
               className={`edge ${step >= 1 ? 'edge-faded' : 'edge-pine'}`}
@@ -153,7 +152,6 @@ function IllustrativeRepairWalkthrough() {
               className="edge edge-pine"
               markerEnd="url(#arrow-pine)"
             />
-            {/* New direct handover Alice -> Carol */}
             {step >= 2 && (
               <path
                 d="M 110 42 Q 280 8 442 42"
@@ -165,7 +163,6 @@ function IllustrativeRepairWalkthrough() {
           </>
         ) : (
           <>
-            {/* Conventional mutual pairs Alice<->Bob, Carol<->Dan */}
             <path
               d="M 122 50 L 244 50"
               className={`edge ${step >= 1 ? 'edge-faded' : 'edge-pine'}`}
@@ -206,17 +203,16 @@ function IllustrativeRepairWalkthrough() {
           </>
         )}
 
-        {/* Nodes */}
         <g transform="translate(80, 60)">
-          <rect x="-46" y="-22" width="92" height="44" rx="8" className={`node-box ${step >= 2 ? 'node-affected' : 'node-pine'}`} />
+          <rect x="-46" y="-22" width="92" height="44" rx="10" className={`node-box ${step >= 2 ? 'node-affected' : 'node-pine'}`} />
           <text textAnchor="middle" y="4" className="node-label">Alice</text>
-          {step >= 2 && <text textAnchor="middle" y="34" className="node-sub">Santa affected</text>}
+          {step >= 2 && <text textAnchor="middle" y="34" className="node-sub">Needs new match</text>}
         </g>
 
         <g transform="translate(280, 60)" className={step >= 1 ? 'node-removed' : ''}>
-          <rect x="-42" y="-22" width="84" height="44" rx="8" className="node-box node-neutral" />
+          <rect x="-42" y="-22" width="84" height="44" rx="10" className="node-box node-neutral" />
           <text textAnchor="middle" y="4" className="node-label">Bob</text>
-          <text textAnchor="middle" y="34" className="node-sub">{step >= 1 ? 'Dropped out' : 'Participant'}</text>
+          <text textAnchor="middle" y="34" className="node-sub">{step >= 1 ? 'Dropped out' : 'Friend'}</text>
         </g>
 
         <g transform="translate(460, 60)">
@@ -225,7 +221,7 @@ function IllustrativeRepairWalkthrough() {
             y="-22"
             width="92"
             height="44"
-            rx="8"
+            rx="10"
             className={`node-box ${
               scenario === 'repair-ready' && step >= 3
                 ? 'node-bright'
@@ -236,18 +232,21 @@ function IllustrativeRepairWalkthrough() {
           />
           <text textAnchor="middle" y="4" className="node-label">Carol</text>
           <text textAnchor="middle" y="34" className="node-sub">
-            {scenario === 'repair-ready' ? 'Locked · Untouched' : step >= 3 ? 'Must change!' : 'Locked'}
+            {scenario === 'repair-ready' ? 'Locked · Safe!' : step >= 3 ? 'Had to switch!' : 'Locked'}
           </text>
         </g>
 
         <g transform="translate(460, 172)">
-          <rect x="-46" y="-22" width="92" height="44" rx="8" className="node-box node-pine" />
+          <rect x="-46" y="-22" width="92" height="44" rx="10" className="node-box node-pine" />
           <text textAnchor="middle" y="4" className="node-label">Dan</text>
-          <text textAnchor="middle" y="34" className="node-sub">Locked · Untouched</text>
+          <text textAnchor="middle" y="34" className="node-sub">Locked · Safe!</text>
         </g>
       </svg>
 
-      <div className={`repair-caption ${step === 3 && scenario === 'repair-ready' ? 'is-success' : ''}`} role="status">
+      <div
+        className={`repair-caption ${step === 3 && scenario === 'repair-ready' ? 'is-success' : ''}`}
+        role="status"
+      >
         {stepDescriptions[step]}
       </div>
     </div>
@@ -300,13 +299,13 @@ function LiveOutcomeRepairDiagram({
         <span className="mono-label">
           {outcome.success
             ? `${outcome.changedGiversCount} giver(s) reassigned`
-            : '0 changes applied (assignments preserved)'}
+            : 'No changes made — existing gifts stayed intact'}
         </span>
       </div>
 
       <div className="live-repair-flow">
         <div className={`repair-actor-pill actor-dropout ${stage >= 1 ? 'is-dimmed' : ''}`}>
-          <span className="mono-label">Departed</span>
+          <span className="mono-label">Left the Swap</span>
           <strong>{outcome.dropoutName}</strong>
         </div>
 
@@ -314,13 +313,13 @@ function LiveOutcomeRepairDiagram({
 
         {outcome.success ? (
           <div className={`repair-actor-pill actor-reassigned ${stage >= 2 ? 'is-resolved' : ''}`}>
-            <span className="mono-label">Reassigned Giver(s)</span>
+            <span className="mono-label">Got a New Match</span>
             <strong>{outcome.changedGiverNames.join(', ')}</strong>
-            <span className="small muted">Recipient kept private</span>
+            <span className="small muted">Their new recipient stays secret</span>
           </div>
         ) : (
           <div className="repair-actor-pill actor-failed">
-            <span className="mono-label">Blocked</span>
+            <span className="mono-label">Could Not Fix</span>
             <strong>No valid repair path</strong>
             <span className="small">{outcome.reason}</span>
           </div>
@@ -331,7 +330,7 @@ function LiveOutcomeRepairDiagram({
           <strong>
             {preservedLocked.length > 0
               ? preservedLocked.map(p => p.name).join(', ')
-              : '0 other locked givers'}
+              : '0 other locked gifts'}
           </strong>
         </div>
       </div>

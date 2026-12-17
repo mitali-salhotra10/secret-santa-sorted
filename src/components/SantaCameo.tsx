@@ -6,7 +6,7 @@ interface SantaCameoProps {
 }
 
 export function SantaCameo({
-  message = 'No scrambled lists this year — every gift stays sorted.'
+  message = 'Surprise! Even if someone drops out, I will keep your gift circle safe.'
 }: SantaCameoProps) {
   const [greetingOpen, setGreetingOpen] = useState(false);
   const { reducedMotion } = useMotionCapabilities();
@@ -14,35 +14,47 @@ export function SantaCameo({
   return (
     <aside
       className={`santa-cameo ${reducedMotion ? 'is-static' : ''}`}
-      aria-label="Seasonal host note"
+      aria-label="Santa surprise note"
     >
       <button
         type="button"
         className="santa-cameo-trigger"
         onClick={() => setGreetingOpen(prev => !prev)}
         aria-expanded={greetingOpen}
-        aria-label="Toggle Santa seasonal greeting"
+        aria-label="Open Santa's holiday surprise note"
+        data-cursor="OPEN"
       >
         <span className="santa-frame">
           <img
-            src="/images/santa-portrait.jpg"
-            alt="Santa Claus smiling in warm candlelight"
+            src="/images/santa-breakout.webp"
+            alt="Santa bursting through red gift paper holding a present"
             width={64}
             height={64}
             loading="lazy"
           />
         </span>
         <span className="santa-badge-text">
-          <span className="mono-label">North Post Note</span>
+          <span className="mono-label">Santa&apos;s Note</span>
           <span className="santa-cta-label">
-            {greetingOpen ? 'Close greeting' : 'A word from Santa'}
+            {greetingOpen ? 'Hide note' : 'Tap Santa!'}
           </span>
         </span>
       </button>
 
       {greetingOpen && (
         <div className="santa-greeting-bubble" role="status">
-          <p>{message}</p>
+          <div className="santa-bubble-photo">
+            <img
+              src="/images/santa-breakout.webp"
+              alt="Santa handing out a wrapped surprise box"
+              width={110}
+              height={165}
+            />
+          </div>
+          <div>
+            <strong>Ho Ho Hold On!</strong>
+            <p>{message}</p>
+          </div>
         </div>
       )}
     </aside>

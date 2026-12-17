@@ -10,6 +10,7 @@ interface Flake {
   driftFreq: number;
   phase: number;
   alpha: number;
+  isGold: boolean;
 }
 
 export function Snowfall() {
@@ -24,7 +25,7 @@ export function Snowfall() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const count = tier === 'desktop' ? 28 : tier === 'tablet' ? 14 : 6;
+    const count = tier === 'desktop' ? 30 : tier === 'tablet' ? 14 : 6;
     let width = window.innerWidth;
     let height = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -38,15 +39,16 @@ export function Snowfall() {
     };
     resize();
 
-    const flakes: Flake[] = Array.from({ length: count }, () => ({
+    const flakes: Flake[] = Array.from({ length: count }, (_, idx) => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      radius: 1.1 + Math.random() * 2.1,
-      speedY: 14 + Math.random() * 20,
-      driftAmp: 8 + Math.random() * 14,
+      radius: 1.4 + Math.random() * 2.4,
+      speedY: 12 + Math.random() * 18,
+      driftAmp: 10 + Math.random() * 16,
       driftFreq: 0.35 + Math.random() * 0.45,
       phase: Math.random() * Math.PI * 2,
-      alpha: 0.18 + Math.random() * 0.28
+      alpha: 0.22 + Math.random() * 0.34,
+      isGold: idx % 3 === 0
     }));
 
     let rafId = 0;
@@ -62,15 +64,16 @@ export function Snowfall() {
       for (const f of flakes) {
         f.y += f.speedY * dt;
         const x = f.x + Math.sin(t * f.driftFreq + f.phase) * f.driftAmp;
-        if (f.y > height + 8) {
-          f.y = -8;
+        if (f.y > height + 10) {
+          f.y = -10;
           f.x = Math.random() * width;
         }
 
         ctx.beginPath();
         ctx.arc(x, f.y, f.radius, 0, Math.PI * 2);
-        // Subtle warm-tinted snow particle visible on both dark hero and light parchment
-        ctx.fillStyle = `rgba(235, 224, 206, ${f.alpha})`;
+        ctx.fillStyle = f.isGold
+          ? `rgba(247, 212, 124, ${f.alpha})`
+          : `rgba(253, 246, 233, ${f.alpha})`;
         ctx.fill();
       }
 
@@ -88,11 +91,5 @@ export function Snowfall() {
 
   if (reducedMotion) return null;
 
-  return (
-    <canvas
-      ref={canvasRef}
-      className="snowfall-layer"
-      aria-hidden="true"
-    />
-  );
+  return <canvas ref={canvasRef} className="snowfall-layer" aria-hidden="true" />;
 }

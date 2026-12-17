@@ -27,7 +27,7 @@ export function NameShuffle({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const activeNames = participants.filter(p => p.status === 'active').map(p => p.name);
-  const displayTokens = activeNames.length > 0 ? activeNames : ['Participant'];
+  const displayTokens = activeNames.length > 0 ? activeNames : ['Santa Hat'];
 
   useEffect(() => {
     if (drawMetadata && phase === 'idle') {
@@ -73,7 +73,7 @@ export function NameShuffle({
         {canDraw && (
           <>
             <label className="field-inline">
-              <span className="mono-label">Candidate Samples</span>
+              <span className="mono-label">Tries to pick best draw</span>
               <input
                 type="number"
                 min={1}
@@ -85,15 +85,16 @@ export function NameShuffle({
             </label>
             <button
               type="button"
-              className="btn-primary"
+              className="btn-stitched-red"
+              data-cursor="DRAW"
               onClick={() => void handleStartDraw()}
               disabled={phase === 'shuffling' || phase === 'settling'}
             >
               {phase === 'shuffling'
-                ? 'Sampling valid draws...'
+                ? 'Shuffling Santa Hat...'
                 : phase === 'settling'
-                  ? 'Scoring handovers...'
-                  : 'Generate Repair-Ready Draw'}
+                  ? 'Picking Safest Circle...'
+                  : '🎁 Draw Names Now'}
             </button>
           </>
         )}
@@ -105,33 +106,45 @@ export function NameShuffle({
           role="status"
           aria-live="polite"
         >
-          <p className="mono-label">
-            {phase === 'shuffling'
-              ? `Sampling up to ${samples} valid matchings on server...`
-              : 'Selecting lowest blocked-handover candidate...'}
-          </p>
+          <div className="shuffle-stage-top">
+            <img
+              src="/images/santa-cartoon.webp"
+              alt=""
+              className="shuffle-mascot"
+              width={54}
+              height={100}
+              aria-hidden="true"
+            />
+            <div>
+              <p className="mono-label">
+                {phase === 'shuffling'
+                  ? `Shuffling ${samples} practice hats on our server...`
+                  : 'Found the safest circle — locking it in!'}
+              </p>
+              <p className="small">
+                Nobody can see who got who—names stay secret on the server.
+              </p>
+            </div>
+          </div>
           <div className="shuffle-token-strip" aria-hidden="true">
-            {displayTokens.slice(0, 5).map((name, idx) => {
-              const highlighted = idx === activeIndex % Math.min(displayTokens.length, 5);
+            {displayTokens.slice(0, 6).map((name, idx) => {
+              const highlighted = idx === activeIndex % Math.min(displayTokens.length, 6);
               return (
                 <span
                   key={`${name}-${idx}`}
                   className={`shuffle-token-card ${highlighted ? 'is-active' : ''}`}
                 >
-                  {name}
+                  🎁 {name}
                 </span>
               );
             })}
           </div>
-          <p className="small muted">
-            Individual pairings remain private on the server and are never broadcast here.
-          </p>
         </div>
       )}
 
       {phase === 'error' && errorMessage && (
         <div className="banner error" role="alert">
-          <strong>Draw failed:</strong> {errorMessage}
+          <strong>Could not draw names:</strong> {errorMessage}
         </div>
       )}
 
@@ -140,11 +153,13 @@ export function NameShuffle({
           <div className="draw-complete-header">
             <span className="hud-chip chip-pine">Draw Sorted</span>
             <span className="mono-label">
-              {drawMetadata.sampledValidDraws}/{drawMetadata.samplesRequested} valid draws sampled ·{' '}
-              {drawMetadata.blockedHandovers} blocked direct handovers
+              Checked {drawMetadata.sampledValidDraws} circles ·{' '}
+              {drawMetadata.blockedHandovers} tricky handovers left
             </span>
           </div>
-          <p className="small muted">{drawMetadata.heuristicNote}</p>
+          <p className="small muted">
+            Names are safely drawn! Share each person&apos;s private token below so they can unwrap their own gift box.
+          </p>
         </div>
       )}
     </div>

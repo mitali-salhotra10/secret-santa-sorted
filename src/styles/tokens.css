@@ -1,31 +1,29 @@
 :root {
-  /* Editorial Christmas Palette */
-  --bg-parchment: #f4efe5;
-  --bg-paper: #fbf8f1;
-  --bg-card: #fffdf8;
-  --bg-espresso: #231917;
-  --bg-hearth: #2f201d;
+  /* Multi-shade Christmas Reds */
+  --red-oxblood: #49040c;
+  --red-burgundy: #6e0f1a;
+  --red-holly: #b51623;
+  --red-candy: #dc3a32;
+  --red-soft: #fae6e4;
 
-  --ink-primary: #2d211e;
-  --ink-secondary: #685950;
-  --ink-muted: #8a7b70;
-  --ink-cream: #f8f2e6;
-  --ink-cream-muted: #d7cbba;
+  /* Pine & Evergreen Greens */
+  --green-spruce: #1b3f2d;
+  --green-pine: #2c5b41;
+  --green-sage: #4a7051;
+  --green-soft: #e6f0e8;
 
-  --crimson: #853c46;
-  --crimson-deep: #682832;
-  --crimson-soft: #f7ebec;
+  /* Warm Retro Cream & Gold */
+  --cream-warm: #f6ebd8;
+  --cream-soft: #fdf7eb;
+  --cream-oat: #e6d4b6;
+  --gold-warm: #e0ac4b;
+  --gold-bright: #f7d47c;
 
-  --pine: #244536;
-  --pine-bright: #2e6b4f;
-  --pine-soft: #eaf2ed;
-
-  --gold: #c69137;
-  --gold-bright: #e6ba63;
-  --gold-soft: #fbf3e2;
-
-  --border-warm: #dcd1c0;
-  --border-strong: #bcaea0;
+  /* Ink */
+  --ink-cocoa: #2d1815;
+  --ink-muted: #6e4e47;
+  --ink-cream: #fdf6e9;
+  --ink-cream-soft: #eddcc2;
 
   /* Typography */
   --font-display: 'Playfair Display', Georgia, serif;
@@ -40,12 +38,13 @@
 
   --ease-reveal: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-gift: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --ease-gift: cubic-bezier(0.34, 1.45, 0.64, 1);
 
-  /* Radii & Elevation */
-  --radius-sm: 6px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
-  --shadow-card: 0 10px 30px -14px rgba(35, 25, 23, 0.14);
-  --shadow-lift: 0 18px 38px -14px rgba(35, 25, 23, 0.22), 0 0 0 1px rgba(198, 145, 55, 0.38);
+  /* Radii & Craft Shadows */
+  --radius-sm: 10px;
+  --radius-md: 18px;
+  --radius-lg: 28px;
+  --radius-sheet: 40px;
+  --shadow-craft: 0 14px 34px -12px rgba(32, 6, 8, 0.38);
+  --shadow-card-lift: 0 22px 42px -14px rgba(45, 10, 12, 0.34), 0 0 0 2px var(--gold-warm);
 }

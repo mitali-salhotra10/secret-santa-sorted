@@ -3,8 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExchangeView, ParticipantAssignmentView, RepairOutcomeView } from '../client/api';
-import { CinematicHero } from '../components/CinematicHero';
+import { CircularNavbar } from '../components/CircularNavbar';
 import { ExchangeHUD } from '../components/ExchangeHUD';
+import { FestiveParade } from '../components/FestiveParade';
+import { GiftEntryPortal } from '../components/GiftEntryPortal';
 import { GiftReveal } from '../components/GiftReveal';
 import { NameShuffle } from '../components/NameShuffle';
 import { RepairAnimation } from '../components/RepairAnimation';
@@ -47,19 +49,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('UI motion components & accessibility', () => {
-  it('renders CinematicHero and SantaCameo with keyboard-accessible greeting toggle', () => {
+describe('UI motion components, circular navbar & accessibility', () => {
+  it('renders GiftEntryPortal and SantaCameo with keyboard-accessible greeting toggle', () => {
     const onStart = vi.fn();
+    const onOpenGift = vi.fn();
     const onExplore = vi.fn();
 
     act(() => {
-      root.render(<CinematicHero onStartExchange={onStart} onExploreHow={onExplore} />);
+      root.render(
+        <GiftEntryPortal
+          onStartExchange={onStart}
+          onOpenGiftBox={onOpenGift}
+          onExploreHow={onExplore}
+        />
+      );
     });
 
-    const heading = container.querySelector('#hero-heading');
-    expect(heading?.textContent).toContain('Good things');
+    const heading = container.querySelector('#portal-heading');
+    expect(heading?.textContent).toContain('Secret Santa');
 
-    const cta = container.querySelector('.hero-primary-cta') as HTMLButtonElement;
+    const cta = container.querySelector('.portal-primary-cta') as HTMLButtonElement;
     act(() => {
       cta.click();
     });
@@ -71,7 +80,43 @@ describe('UI motion components & accessibility', () => {
       santaBtn.click();
     });
     expect(santaBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(container.querySelector('.santa-greeting-bubble')?.textContent).toContain('every gift stays sorted');
+    expect(container.querySelector('.santa-greeting-bubble')?.textContent).toContain('gift circle safe');
+  });
+
+  it('renders CircularNavbar on desktop and mobile radial toggle', () => {
+    const onNavigate = vi.fn();
+    act(() => {
+      root.render(<CircularNavbar activeSection="portal" onNavigate={onNavigate} />);
+    });
+    expect(container.querySelector('.circular-navbar-dock')).not.toBeNull();
+    const buttons = container.querySelectorAll('.nav-orb-item');
+    act(() => {
+      (buttons[2] as HTMLButtonElement).click();
+    });
+    expect(onNavigate).toHaveBeenCalledWith('organizer');
+
+    // Mobile circular toggle
+    Object.defineProperty(window, 'innerWidth', { writable: true, value: 390 });
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    const toggle = container.querySelector('.circular-orb-toggle') as HTMLButtonElement;
+    expect(toggle).not.toBeNull();
+    act(() => {
+      toggle.click();
+    });
+    expect(container.querySelector('.circular-mobile-ring')).not.toBeNull();
+  });
+
+  it('renders scroll-driven FestiveParade with cartoon webp walkers and orbital steps', () => {
+    act(() => {
+      root.render(<FestiveParade />);
+    });
+    const images = [...container.querySelectorAll('img')].map(img => img.getAttribute('src'));
+    expect(images).toContain('/images/santa-cartoon.webp');
+    expect(images).toContain('/images/reindeer.webp');
+    expect(images).toContain('/images/gingerbread.webp');
+    expect(container.querySelectorAll('.orbit-step-card')).toHaveLength(4);
   });
 
   it('respects prefers-reduced-motion by disabling Snowfall and keeping GiftReveal immediately readable', () => {
@@ -124,7 +169,6 @@ describe('UI motion components & accessibility', () => {
       root.render(<GiftReveal assignment={assignment} onToggleLock={onToggleLock} lockBusy={false} />);
     });
 
-    // Initially sealed (no recipient leaked in DOM before click when motion is enabled)
     expect(container.querySelector('.gift-recipient-name')).toBeNull();
 
     const boxButton = container.querySelector('.gift-box-interactive') as HTMLButtonElement;
@@ -142,7 +186,7 @@ describe('UI motion components & accessibility', () => {
   });
 
   it('handles both real draw completion and honest API error in NameShuffle', async () => {
-    mockMatchMedia(true); // skip timers for deterministic test
+    mockMatchMedia(true);
     const participants = [
       { id: '1', name: 'Alice', status: 'active' as const, giftLocked: false, giftLockedAt: null },
       { id: '2', name: 'Bob', status: 'active' as const, giftLocked: false, giftLockedAt: null }
@@ -228,8 +272,7 @@ describe('UI motion components & accessibility', () => {
     expect(container.textContent).toContain('No valid repair preserving other locked gifts exists.');
   });
 
-  it('renders ExchangeHUD real metrics and responsive SantaCameo without errors', () => {
-    Object.defineProperty(window, 'innerWidth', { writable: true, value: 390 });
+  it('renders ExchangeHUD real metrics without errors', () => {
     const exchange: ExchangeView = {
       id: 'ex-1',
       name: 'Cozy Swap',
