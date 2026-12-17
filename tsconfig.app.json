@@ -18,5 +18,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/main.tsx", "src/App.tsx", "src/vite-env.d.ts"]
+  "include": ["src/main.tsx", "src/App.tsx", "src/vite-env.d.ts", "src/client/**/*.ts", "src/client/**/*.tsx"]
 }
