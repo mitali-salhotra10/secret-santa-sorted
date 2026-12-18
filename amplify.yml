@@ -3,7 +3,12 @@ frontend:
   phases:
     preBuild:
       commands:
-        - npm install
+        - |
+          if [ -z "$VITE_API_BASE_URL" ]; then
+            echo "ERROR: VITE_API_BASE_URL is required for AWS Amplify builds. Deploy the SAM backend first and set VITE_API_BASE_URL to its ApiEndpoint output." >&2
+            exit 1
+          fi
+        - npm ci
     build:
       commands:
         - npm run build

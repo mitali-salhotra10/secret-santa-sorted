@@ -143,23 +143,31 @@ The reproducible runner (`src/scripts/runBenchmark.ts`) compares ordinary valid 
 ## 8. AWS Deployment Instructions & Status
 
 This repository includes:
-- `amplify.yml` for **AWS Amplify Hosting** (builds `dist/` via `npm run build`).
+- `amplify.yml` for **AWS Amplify Hosting** (verifies `VITE_API_BASE_URL` is set, installs with `npm ci`, and builds `dist/` via `npm run build`).
 - `template.yaml` (AWS SAM) + `src/server/lambda.ts` + `src/server/dynamoStore.ts` + `dist-server/package.json` for **AWS Lambda + HTTP API (with throttling & strict CORS) + DynamoDB**.
 - `.github/workflows/ci.yml` for automated CI on `main` and `feature/**` branches.
 
-> **Deployment status**: Neither `aws` CLI nor `sam` CLI / AWS credentials are installed or configured in this local environment, so live AWS deployment has not been executed.
+> **Deployment status**:
+> - **AWS CLI:** Installed (`aws-cli/2.44.2`).
+> - **SAM CLI:** Installed (`SAM CLI, version 1.175.0`).
+> - **Docker:** Not installed (not required for `npm run build:server` or native `sam build` on `nodejs22.x`).
+> - **Live AWS resources:** None deployed. Actual deployment is pending confirmation of a payment-free AWS account/credit option.
 
-Remaining deployment steps once AWS CLI, SAM CLI, and AWS credentials are configured:
+### Deployment Order (Once a Payment-Free AWS Account / Credit Option Is Ready)
 
-1. Build the server artifact, validate, and deploy the SAM backend (replacing `<YOUR-AMPLIFY-HTTPS-ORIGIN>`):
+Because the frontend needs the backend API URL (`VITE_API_BASE_URL`) and the backend CORS policy needs the Amplify frontend origin (`AllowedOrigin`), follow this exact sequence:
+
+1. **Confirm your Amplify frontend origin** (connect the repository in AWS Amplify Console to reserve `https://<branch>.<app-id>.amplifyapp.com` before the final frontend build).
+2. **Deploy the backend first (SAM + Lambda + API Gateway + DynamoDB):**
    ```bash
    npm run build:server
    sam validate --lint
    sam build
    sam deploy --guided --stack-name secret-santa-sorted --parameter-overrides AllowedOrigin=https://<YOUR-AMPLIFY-HTTPS-ORIGIN>
    ```
-2. Copy the `ApiEndpoint` output URL from the SAM stack.
-3. In **AWS Amplify Console**, connect `mitali-salhotra10/secret-santa-sorted` (`main` branch), keep `amplify.yml`, and set `VITE_API_BASE_URL` to the SAM `ApiEndpoint` URL.
+3. **Obtain the API endpoint:** Copy the `ApiEndpoint` output URL (`https://<api-id>.execute-api.<region>.amazonaws.com`) from the SAM stack outputs.
+4. **Configure Amplify environment variable:** In **AWS Amplify Console → App settings → Environment variables**, set `VITE_API_BASE_URL` to the `ApiEndpoint` URL (no trailing slash).
+5. **Deploy the frontend:** Trigger the Amplify build on `main`. `amplify.yml` verifies `VITE_API_BASE_URL` is present, runs `npm ci`, builds `dist/` with `npm run build`, and hosts the static Vite app. (Local development continues working without `VITE_API_BASE_URL` via the Vite `/api` proxy.)
 
 ## 9. Known Limitations
 
