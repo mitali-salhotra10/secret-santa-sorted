@@ -158,10 +158,34 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {})
     }
   });
-  const payload = (await res.json()) as ApiEnvelope<T>;
-  if (!res.ok) {
-    throw new Error(payload?.error?.message ?? `Request failed (${res.status})`);
+
+  let payload: ApiEnvelope<T> | null = null;
+  if (typeof res.text === 'function') {
+    const rawText = (await res.text()).trim();
+    if (rawText.length > 0) {
+      try {
+        payload = JSON.parse(rawText) as ApiEnvelope<T>;
+      } catch {
+        payload = null;
+      }
+    }
+  } else {
+    try {
+      payload = (await res.json()) as ApiEnvelope<T>;
+    } catch {
+      payload = null;
+    }
   }
+
+  if (!res.ok) {
+    const statusLabel = res.statusText ? `${res.status} ${res.statusText}` : `${res.status}`;
+    throw new Error(payload?.error?.message ?? `Request failed (HTTP ${statusLabel}).`);
+  }
+
+  if (payload === null) {
+    throw new Error(`Server returned an unexpected non-JSON response (HTTP ${res.status}).`);
+  }
+
   return (payload.data ?? payload) as T;
 }
 
@@ -288,7 +312,12 @@ export const apiClient = {
       }
     ),
   getLatestBenchmark: () =>
-    request<{ source: string; report: BenchmarkComparisonReport }>('/api/benchmarks/latest'),
+    request<{
+      source: string;
+      report: BenchmarkComparisonReport;
+      liveBenchmarksEnabled?: boolean;
+      liveBenchmarkRequiresAdmin?: boolean;
+    }>('/api/benchmarks/latest'),
   runBenchmark: (config: {
     trials: number;
     participantCount: number;

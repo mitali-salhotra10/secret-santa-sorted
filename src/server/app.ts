@@ -222,12 +222,16 @@ export function createApiHandler(options: ApiHandlerOptions) {
         if (!publicBenchmarksEnabled) {
           throw new AppError(403, 'BENCHMARK_DISABLED', 'Public benchmark endpoint is disabled.');
         }
+        const capability = {
+          liveBenchmarksEnabled,
+          liveBenchmarkRequiresAdmin: Boolean(adminTokenHash)
+        };
         const stored = loadStoredBenchmark(benchmarkPath);
         if (stored) {
-          return finish(200, { data: { source: 'stored', report: stored }, requestId });
+          return finish(200, { data: { source: 'stored', report: stored, ...capability }, requestId });
         }
         const fresh = runBenchmark({ trials: 100, participantCount: 10, repairReadySamples: 100 });
-        return finish(200, { data: { source: 'computed', report: fresh }, requestId });
+        return finish(200, { data: { source: 'computed', report: fresh, ...capability }, requestId });
       }
 
       if (method === 'POST' && path === '/api/benchmarks/run') {

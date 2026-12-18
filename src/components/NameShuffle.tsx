@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DrawMetadata, PublicParticipantView } from '../client/api';
 import { useMotionCapabilities } from '../client/useMotionCapabilities';
 
@@ -25,15 +25,27 @@ export function NameShuffle({
   const [phase, setPhase] = useState<ShufflePhase>(drawMetadata ? 'complete' : 'idle');
   const [activeIndex, setActiveIndex] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const prevDrawMetadataRef = useRef<DrawMetadata | null>(drawMetadata);
 
   const activeNames = participants.filter(p => p.status === 'active').map(p => p.name);
   const displayTokens = activeNames.length > 0 ? activeNames : ['Santa Hat'];
 
   useEffect(() => {
-    if (drawMetadata && phase === 'idle') {
-      setPhase('complete');
+    if (prevDrawMetadataRef.current === drawMetadata) {
+      return;
     }
-  }, [drawMetadata, phase]);
+    prevDrawMetadataRef.current = drawMetadata;
+
+    if (drawMetadata === null) {
+      setPhase('idle');
+      setActiveIndex(0);
+      setErrorMessage(null);
+      return;
+    }
+
+    setErrorMessage(null);
+    setPhase(prev => (prev === 'shuffling' || prev === 'settling' ? prev : 'complete'));
+  }, [drawMetadata]);
 
   useEffect(() => {
     if (phase !== 'shuffling' || reducedMotion) return;
