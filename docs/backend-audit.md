@@ -91,3 +91,9 @@
 
 - **AWS CLI & SAM CLI:** Neither `aws` nor `sam` is currently installed on `PATH` in this development environment.
 - **AWS Credentials:** No AWS account credentials are configured locally; live deployment in Phase 12 will check availability and pause for user authentication/confirmation before creating any billable AWS resources.
+
+---
+
+## 5. Hardening Verification Coverage Added
+
+- Added dedicated local AWS Lambda runtime integration tests in `src/test/lambda.test.ts` covering `GET /api/health`, API Gateway `requestId` propagation, `rawPath`/`http.path` routing, UTF-8 and Base64 JSON parsing, `400 INVALID_JSON`, `413 PAYLOAD_TOO_LARGE`, response headers, and `{ data, requestId }` / `{ error }` envelope parity using an injected `MemoryExchangeStore` (no live AWS calls or credentials). Live AWS deployment remains pending local AWS/SAM CLI installation and authentication.
