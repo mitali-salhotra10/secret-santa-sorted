@@ -174,6 +174,7 @@ Because the frontend needs the backend API URL (`VITE_API_BASE_URL`) and the bac
 - Single-dropout repair handles one dropout event per call (sequential dropouts are supported across calls).
 - If many givers are locked and exclusions are tight, no valid repair preserving other locked gifts may exist (`repair_failed`), in which case the organizer can explicitly reset via `POST /api/exchanges/:id/recover`.
 - Participant access tokens are delivered manually by the organizer; no email/SMS delivery provider is configured.
+- **Organizer host token recovery:** Managing or reopening an existing swap requires both the Swap ID and the organizer's host token—the Swap ID alone is not sufficient to regain organizer access. Because there is currently no email-based or self-service recovery mechanism if a host token is lost, organizers should save the initial Swap ID and host token securely when creating a swap. Organizer token rotation is available in the application to replace a known token, but it cannot recover a previously lost token.
 - In-memory rate limiting is intentionally not used in Lambda; API Gateway HTTP API throttling protects production endpoints.
 
 ## 10. AI Tools Used During Development
