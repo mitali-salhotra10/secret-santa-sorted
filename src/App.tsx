@@ -27,6 +27,8 @@ export function App() {
   const portalTopRef = useRef<HTMLDivElement | null>(null);
   const storyRef = useRef<HTMLElement | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
+  const openRequestSeqRef = useRef(0);
+  const activeExchangeIdRef = useRef<string | null>(null);
 
   const [activeSection, setActiveSection] = useState<NavSectionId>('portal');
   const [activeTab, setActiveTab] = useState<Tab>('organizer');
@@ -37,11 +39,15 @@ export function App() {
   const [exchanges, setExchanges] = useState<ExchangeSummaryView[]>([]);
   const [exchange, setExchange] = useState<ExchangeView | null>(null);
   const [organizerToken, setOrganizerToken] = useState('');
+  const [organizerTokensById, setOrganizerTokensById] = useState<Record<string, string>>({});
   const [issuedTokens, setIssuedTokens] = useState<Record<string, string>>({});
 
-  // Create exchange form
+  // Create & reopen exchange forms
   const [newName, setNewName] = useState('');
   const [newDetails, setNewDetails] = useState('');
+  const [reopenExchangeId, setReopenExchangeId] = useState('');
+  const [reopenOrganizerToken, setReopenOrganizerToken] = useState('');
+  const [reopenBusy, setReopenBusy] = useState(false);
 
   // Participant & exclusion forms
   const [participantName, setParticipantName] = useState('');
@@ -118,35 +124,98 @@ export function App() {
     workspaceRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }
 
+  function formatRequestError(err: unknown, fallback: string): string {
+    if (err instanceof TypeError) {
+      return 'Could not reach the server. Check your connection and try again.';
+    }
+    if (err instanceof Error && err.message.trim().length > 0) {
+      return err.message;
+    }
+    return fallback;
+  }
+
+  function handleOrganizerTokenChange(nextToken: string) {
+    setOrganizerToken(nextToken);
+    if (exchange) {
+      const activeId = exchange.id;
+      setOrganizerTokensById(prev => ({ ...prev, [activeId]: nextToken }));
+    }
+  }
+
+  function restoreOrganizerExchange(opened: ExchangeView, token: string) {
+    const isSwitchingExchange = activeExchangeIdRef.current !== opened.id;
+    activeExchangeIdRef.current = opened.id;
+    if (isSwitchingExchange) {
+      setIssuedTokens({});
+      setRepairOutcome(null);
+      setParticipantToken('');
+      setAssignmentView(null);
+      setParticipantName('');
+      setExclGiver('');
+      setExclRecipient('');
+    }
+    setExchange(opened);
+    setOrganizerToken(token);
+    setOrganizerTokensById(prev => ({ ...prev, [opened.id]: token }));
+    setLookupExchangeId(opened.id);
+    syncSessionSummary(opened);
+  }
+
   async function handleCreateExchange(e: FormEvent) {
     e.preventDefault();
     clearMessages();
+    const reqSeq = ++openRequestSeqRef.current;
     try {
       const res = await apiClient.createExchange(newName, newDetails);
-      setExchange(res.exchange);
-      setOrganizerToken(res.organizerToken);
-      setLookupExchangeId(res.exchange.id);
-      setIssuedTokens({});
-      setRepairOutcome(null);
+      if (reqSeq !== openRequestSeqRef.current) return;
+      restoreOrganizerExchange(res.exchange, res.organizerToken);
       setNewName('');
       setNewDetails('');
       setNotice(`Created "${res.exchange.name}"! Add your friends below.`);
-      syncSessionSummary(res.exchange);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create exchange.');
+      if (reqSeq !== openRequestSeqRef.current) return;
+      setError(formatRequestError(err, 'Could not create exchange.'));
     }
   }
 
   async function handleSelectExchange(id: string) {
     clearMessages();
+    const reqSeq = ++openRequestSeqRef.current;
+    const tokenForSwap =
+      exchange?.id === id ? organizerToken : (organizerTokensById[id] ?? organizerToken);
     try {
-      const res = await apiClient.getExchange(id, organizerToken);
-      setExchange(res.exchange);
-      setLookupExchangeId(res.exchange.id);
-      setRepairOutcome(null);
-      syncSessionSummary(res.exchange);
+      const res = await apiClient.getExchange(id, tokenForSwap);
+      if (reqSeq !== openRequestSeqRef.current) return;
+      restoreOrganizerExchange(res.exchange, tokenForSwap);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load exchange.');
+      if (reqSeq !== openRequestSeqRef.current) return;
+      setError(formatRequestError(err, 'Could not load exchange.'));
+    }
+  }
+
+  async function handleReopenExchange(e: FormEvent) {
+    e.preventDefault();
+    clearMessages();
+    const trimmedId = reopenExchangeId.trim();
+    const trimmedToken = reopenOrganizerToken.trim();
+    if (!trimmedId || !trimmedToken) {
+      setError('Enter both Exchange ID and Organizer Host Token.');
+      return;
+    }
+    const reqSeq = ++openRequestSeqRef.current;
+    setReopenBusy(true);
+    try {
+      const res = await apiClient.getExchange(trimmedId, trimmedToken);
+      if (reqSeq !== openRequestSeqRef.current) return;
+      restoreOrganizerExchange(res.exchange, trimmedToken);
+      setReopenExchangeId('');
+      setReopenOrganizerToken('');
+      setNotice(`Opened "${res.exchange.name}".`);
+    } catch (err) {
+      if (reqSeq !== openRequestSeqRef.current) return;
+      setError(formatRequestError(err, 'Could not reopen exchange.'));
+    } finally {
+      setReopenBusy(false);
     }
   }
 
@@ -462,6 +531,38 @@ export function App() {
                     </button>
                   </form>
 
+                  <h4 className="subhead">Open Existing Swap</h4>
+                  <form onSubmit={handleReopenExchange} className="stack">
+                    <label>
+                      Exchange ID
+                      <input
+                        value={reopenExchangeId}
+                        onChange={e => setReopenExchangeId(e.target.value)}
+                        placeholder="Paste swap ID"
+                        autoComplete="off"
+                        required
+                      />
+                    </label>
+                    <label>
+                      Organizer Host Token
+                      <input
+                        type="password"
+                        value={reopenOrganizerToken}
+                        onChange={e => setReopenOrganizerToken(e.target.value)}
+                        placeholder="Paste organizer host token"
+                        autoComplete="off"
+                        required
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className="btn-stitched-cream"
+                      disabled={reopenBusy}
+                    >
+                      {reopenBusy ? 'Opening...' : 'Open Existing Swap'}
+                    </button>
+                  </form>
+
                   <h4 className="subhead">Saved Swaps</h4>
                   {exchanges.length === 0 ? (
                     <p className="muted small">No swaps started yet—make one above!</p>
@@ -520,7 +621,7 @@ export function App() {
                           Host Secret Key (needed to edit or draw)
                           <input
                             value={organizerToken}
-                            onChange={e => setOrganizerToken(e.target.value)}
+                            onChange={e => handleOrganizerTokenChange(e.target.value)}
                             placeholder="Paste host token to manage"
                           />
                         </label>
