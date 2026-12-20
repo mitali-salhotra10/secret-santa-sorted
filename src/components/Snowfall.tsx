@@ -4,13 +4,13 @@ import { useMotionCapabilities } from '../client/useMotionCapabilities';
 interface Flake {
   x: number;
   y: number;
-  radius: number;
-  speedY: number;
-  driftAmp: number;
-  driftFreq: number;
+  r: number;
+  vy: number;
+  amp: number;
+  freq: number;
   phase: number;
   alpha: number;
-  isGold: boolean;
+  gold: boolean;
 }
 
 export function Snowfall() {
@@ -21,11 +21,10 @@ export function Snowfall() {
     if (reducedMotion || !isPageVisible) return;
     const canvas = canvasRef.current;
     if (!canvas || typeof canvas.getContext !== 'function') return;
-
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const count = tier === 'desktop' ? 30 : tier === 'tablet' ? 14 : 6;
+    const count = tier === 'desktop' ? 42 : tier === 'tablet' ? 22 : 12;
     let width = window.innerWidth;
     let height = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -42,49 +41,46 @@ export function Snowfall() {
     const flakes: Flake[] = Array.from({ length: count }, (_, idx) => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      radius: 1.4 + Math.random() * 2.4,
-      speedY: 12 + Math.random() * 18,
-      driftAmp: 10 + Math.random() * 16,
-      driftFreq: 0.35 + Math.random() * 0.45,
+      r: 1.3 + Math.random() * 2.4,
+      vy: 14 + Math.random() * 20,
+      amp: 8 + Math.random() * 14,
+      freq: 0.35 + Math.random() * 0.4,
       phase: Math.random() * Math.PI * 2,
-      alpha: 0.22 + Math.random() * 0.34,
-      isGold: idx % 3 === 0
+      alpha: 0.25 + Math.random() * 0.42,
+      gold: idx % 5 === 0
     }));
 
-    let rafId = 0;
-    let lastTime = performance.now();
+    let raf = 0;
+    let prev = performance.now();
 
-    const frame = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
+    const tick = (now: number) => {
+      const dt = Math.min((now - prev) / 1000, 0.05);
+      prev = now;
       const t = now / 1000;
 
       ctx.clearRect(0, 0, width, height);
-
       for (const f of flakes) {
-        f.y += f.speedY * dt;
-        const x = f.x + Math.sin(t * f.driftFreq + f.phase) * f.driftAmp;
-        if (f.y > height + 10) {
-          f.y = -10;
+        f.y += f.vy * dt;
+        const x = f.x + Math.sin(t * f.freq + f.phase) * f.amp;
+        if (f.y > height + 8) {
+          f.y = -8;
           f.x = Math.random() * width;
         }
-
         ctx.beginPath();
-        ctx.arc(x, f.y, f.radius, 0, Math.PI * 2);
-        ctx.fillStyle = f.isGold
-          ? `rgba(247, 212, 124, ${f.alpha})`
-          : `rgba(253, 246, 233, ${f.alpha})`;
+        ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = f.gold
+          ? `rgba(240, 196, 107, ${f.alpha})`
+          : `rgba(248, 251, 255, ${f.alpha})`;
         ctx.fill();
       }
-
-      rafId = requestAnimationFrame(frame);
+      raf = requestAnimationFrame(tick);
     };
 
     window.addEventListener('resize', resize, { passive: true });
-    rafId = requestAnimationFrame(frame);
+    raf = requestAnimationFrame(tick);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
     };
   }, [reducedMotion, tier, isPageVisible]);

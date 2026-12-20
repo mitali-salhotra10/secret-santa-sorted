@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMotionCapabilities } from '../client/useMotionCapabilities';
+import SpotlightCard from './reactbits/SpotlightCard';
 
 interface InteractiveGiftCardProps {
   children: ReactNode;
@@ -18,10 +19,19 @@ export function InteractiveGiftCard({
 }: InteractiveGiftCardProps) {
   const { reducedMotion, tier } = useMotionCapabilities();
 
+  const spotlightColor = droppedOut
+    ? 'rgba(126, 212, 255, 0.12)'
+    : locked
+    ? 'rgba(240, 196, 107, 0.28)'
+    : 'rgba(126, 212, 255, 0.24)';
+
   return (
-    <div
+    <SpotlightCard
+      spotlightColor={spotlightColor}
+      borderGlow={selected ? 0.55 : 0.22}
+      intensity={reducedMotion ? 0 : 0.75}
       className={[
-        'interactive-gift-card',
+        'world-villager-card',
         selected ? 'is-selected' : '',
         locked ? 'is-locked' : '',
         droppedOut ? 'is-dropped-out' : '',
@@ -32,8 +42,7 @@ export function InteractiveGiftCard({
         .filter(Boolean)
         .join(' ')}
     >
-      <span className="gift-card-ribbon" aria-hidden="true" />
-      <div className="gift-card-body">{children}</div>
-    </div>
+      <div className="villager-card-body">{children}</div>
+    </SpotlightCard>
   );
 }

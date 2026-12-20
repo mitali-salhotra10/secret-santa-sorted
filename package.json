@@ -17,9 +17,15 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1192.0",
     "@aws-sdk/lib-dynamodb": "^3.1192.0",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "latest",
+    "lucide-react": "^1.94.0",
+    "motion": "^15.0.3",
     "react": "latest",
     "react-dom": "latest",
+    "three": "^0.187.0",
     "vite": "latest"
   },
   "devDependencies": {

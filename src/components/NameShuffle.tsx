@@ -1,6 +1,9 @@
+import { CheckCircle2, Sparkles } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import type { DrawMetadata, PublicParticipantView } from '../client/api';
 import { useMotionCapabilities } from '../client/useMotionCapabilities';
+import ShinyText from './reactbits/ShinyText';
 
 interface NameShuffleProps {
   participants: PublicParticipantView[];
@@ -28,12 +31,10 @@ export function NameShuffle({
   const prevDrawMetadataRef = useRef<DrawMetadata | null>(drawMetadata);
 
   const activeNames = participants.filter(p => p.status === 'active').map(p => p.name);
-  const displayTokens = activeNames.length > 0 ? activeNames : ['Santa Hat'];
+  const displayTokens = activeNames.length > 0 ? activeNames : ['North Pole'];
 
   useEffect(() => {
-    if (prevDrawMetadataRef.current === drawMetadata) {
-      return;
-    }
+    if (prevDrawMetadataRef.current === drawMetadata) return;
     prevDrawMetadataRef.current = drawMetadata;
 
     if (drawMetadata === null) {
@@ -51,7 +52,7 @@ export function NameShuffle({
     if (phase !== 'shuffling' || reducedMotion) return;
     const interval = setInterval(() => {
       setActiveIndex(prev => (prev + 1) % displayTokens.length);
-    }, tier === 'mobile' ? 140 : 110);
+    }, tier === 'mobile' ? 140 : 105);
     return () => clearInterval(interval);
   }, [phase, reducedMotion, displayTokens.length, tier]);
 
@@ -59,8 +60,8 @@ export function NameShuffle({
     setErrorMessage(null);
     setPhase('shuffling');
 
-    const minShuffleMs = reducedMotion ? 0 : tier === 'mobile' ? 950 : 1850;
-    const pauseMs = reducedMotion ? 0 : tier === 'mobile' ? 200 : 380;
+    const minShuffleMs = reducedMotion ? 0 : tier === 'mobile' ? 900 : 1650;
+    const pauseMs = reducedMotion ? 0 : tier === 'mobile' ? 180 : 340;
 
     try {
       const apiPromise = onExecuteDraw();
@@ -80,12 +81,12 @@ export function NameShuffle({
   }
 
   return (
-    <div className="name-shuffle-panel">
+    <div className="draw-ritual-panel">
       <div className="shuffle-controls-row">
         {canDraw && (
           <>
             <label className="field-inline">
-              <span className="mono-label">Tries to pick best draw</span>
+              <span className="mono-label">Candidate Samples</span>
               <input
                 type="number"
                 min={1}
@@ -97,82 +98,87 @@ export function NameShuffle({
             </label>
             <button
               type="button"
-              className="btn-stitched-red"
-              data-cursor="DRAW"
+              className="btn-editorial-cranberry"
               onClick={() => void handleStartDraw()}
               disabled={phase === 'shuffling' || phase === 'settling'}
             >
-              {phase === 'shuffling'
-                ? 'Shuffling Santa Hat...'
-                : phase === 'settling'
-                  ? 'Picking Safest Circle...'
-                  : '🎁 Draw Names Now'}
+              <Sparkles size={15} aria-hidden="true" />
+              <span>
+                {phase === 'shuffling'
+                  ? 'Balancing Circles...'
+                  : phase === 'settling'
+                  ? 'Sealing Match Keys...'
+                  : 'Generate Smart Draw'}
+              </span>
             </button>
           </>
         )}
       </div>
 
       {(phase === 'shuffling' || phase === 'settling') && (
-        <div
-          className={`shuffle-stage phase-${phase} ${reducedMotion ? 'is-static' : ''}`}
-          role="status"
-          aria-live="polite"
-        >
-          <div className="shuffle-stage-top">
-            <img
-              src="/images/santa-cartoon.webp"
-              alt=""
-              className="shuffle-mascot"
-              width={54}
-              height={100}
-              aria-hidden="true"
-            />
-            <div>
-              <p className="mono-label">
-                {phase === 'shuffling'
-                  ? `Shuffling ${samples} practice hats on our server...`
-                  : 'Found the safest circle — locking it in!'}
-              </p>
-              <p className="small">
-                Nobody can see who got who—names stay secret on the server.
-              </p>
-            </div>
-          </div>
-          <div className="shuffle-token-strip" aria-hidden="true">
-            {displayTokens.slice(0, 6).map((name, idx) => {
-              const highlighted = idx === activeIndex % Math.min(displayTokens.length, 6);
+        <div className="shuffle-stage" aria-live="polite">
+          <div className="shuffle-orbit">
+            {displayTokens.slice(0, tier === 'mobile' ? 4 : 6).map((token, idx) => {
+              const isHighlighted = idx === activeIndex % Math.min(displayTokens.length, tier === 'mobile' ? 4 : 6);
               return (
-                <span
-                  key={`${name}-${idx}`}
-                  className={`shuffle-token-card ${highlighted ? 'is-active' : ''}`}
+                <motion.span
+                  key={`${token}-${idx}`}
+                  animate={
+                    reducedMotion
+                      ? undefined
+                      : {
+                          y: isHighlighted ? -4 : 0,
+                          scale: isHighlighted ? 1.07 : 0.96,
+                          opacity: isHighlighted ? 1 : 0.62
+                        }
+                  }
+                  transition={{ duration: 0.16 }}
+                  className={`shuffle-token-chip ${isHighlighted ? 'is-hot' : ''}`}
                 >
-                  🎁 {name}
-                </span>
+                  {token}
+                </motion.span>
               );
             })}
           </div>
+          <p className="editorial-muted small">
+            {phase === 'shuffling'
+              ? 'Sampling resilient circles with fewer fragile direct handovers...'
+              : 'Encrypting secret keys on the server...'}
+          </p>
         </div>
       )}
 
       {phase === 'error' && errorMessage && (
         <div className="banner error" role="alert">
-          <strong>Could not draw names:</strong> {errorMessage}
+          {errorMessage}
         </div>
       )}
 
       {drawMetadata && phase !== 'shuffling' && phase !== 'settling' && (
-        <div className="draw-complete-card" role="status">
+        <motion.div
+          initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="draw-complete-card"
+        >
           <div className="draw-complete-header">
-            <span className="hud-chip chip-pine">Draw Sorted</span>
-            <span className="mono-label">
-              Checked {drawMetadata.sampledValidDraws} circles ·{' '}
-              {drawMetadata.blockedHandovers} tricky handovers left
+            <div className="draw-complete-badge">
+              <CheckCircle2 size={16} aria-hidden="true" />
+              <ShinyText
+                text="Draw Sorted & Encrypted"
+                speed={3.2}
+                color="#0F352B"
+                shineColor="#D9AD62"
+                disabled={reducedMotion}
+              />
+            </div>
+            <span className="editorial-pill good">
+              {drawMetadata.blockedHandovers} Fragile Links
             </span>
           </div>
-          <p className="small muted">
-            Names are safely drawn! Share each person&apos;s private token below so they can unwrap their own gift box.
+          <p className="editorial-muted small">
+            Selected from {drawMetadata.sampledValidDraws}/{drawMetadata.samplesRequested} valid circles ({drawMetadata.heuristicNote}).
           </p>
-        </div>
+        </motion.div>
       )}
     </div>
   );
