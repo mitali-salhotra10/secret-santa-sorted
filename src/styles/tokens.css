@@ -1,50 +1,43 @@
 :root {
-  /* Multi-shade Christmas Reds */
-  --red-oxblood: #49040c;
-  --red-burgundy: #6e0f1a;
-  --red-holly: #b51623;
-  --red-candy: #dc3a32;
-  --red-soft: #fae6e4;
+  /* Core Christmas & Funky Festive Palette */
+  --cranberry: #D6243E;
+  --crimson-deep: #7B1126;
+  --berry-velvet: #5B0F20;
+  --plum-festive: #6E256D;
+  --evergreen: #14744F;
+  --pine: #0B3A2A;
+  --mint-holly: #5CE0A8;
+  --icy-blue: #B9E6FF;
+  --winter-blue: #1D6E96;
+  --snow-white: #FFFDF8;
+  --warm-cream: #FFF6E8;
+  --champagne-gold: #FFD166;
+  --midnight-navy: #14263C;
 
-  /* Pine & Evergreen Greens */
-  --green-spruce: #1b3f2d;
-  --green-pine: #2c5b41;
-  --green-sage: #4a7051;
-  --green-soft: #e6f0e8;
+  /* Functional Festive Studio Surfaces & Ink */
+  --surface-cream: #F6FBF8;
+  --surface-snow: #FFFDF8;
+  --surface-linen: #EAF4EE;
+  --ink-pine: #0B3A2A;
+  --ink-slate: #225442;
+  --ink-muted: #4D7466;
+  --border-editorial: rgba(11, 58, 42, 0.16);
+  --border-editorial-strong: rgba(11, 58, 42, 0.3);
 
-  /* Warm Retro Cream & Gold */
-  --cream-warm: #f6ebd8;
-  --cream-soft: #fdf7eb;
-  --cream-oat: #e6d4b6;
-  --gold-warm: #e0ac4b;
-  --gold-bright: #f7d47c;
+  /* Story Scene Glass & Highlights */
+  --glass-pine: rgba(11, 58, 42, 0.78);
+  --glass-navy: rgba(20, 38, 60, 0.74);
+  --glass-crimson: rgba(123, 17, 38, 0.76);
+  --glass-cream: rgba(255, 253, 248, 0.92);
+  --border-icy: rgba(185, 230, 255, 0.3);
+  --border-gold: rgba(255, 209, 102, 0.55);
 
-  /* Ink */
-  --ink-cocoa: #2d1815;
-  --ink-muted: #6e4e47;
-  --ink-cream: #fdf6e9;
-  --ink-cream-soft: #eddcc2;
-
-  /* Typography */
-  --font-display: 'Playfair Display', Georgia, serif;
-  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+  /* Coherent 3-Family Typography */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
   --font-mono: 'DM Mono', ui-monospace, monospace;
 
-  /* Motion Design Tokens */
-  --motion-fast: 180ms;
-  --motion-medium: 350ms;
-  --motion-slow: 700ms;
-  --motion-cinematic: 1200ms;
-
-  --ease-reveal: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-gift: cubic-bezier(0.34, 1.45, 0.64, 1);
-
-  /* Radii & Craft Shadows */
-  --radius-sm: 10px;
-  --radius-md: 18px;
-  --radius-lg: 28px;
-  --radius-sheet: 40px;
-  --shadow-craft: 0 14px 34px -12px rgba(32, 6, 8, 0.38);
-  --shadow-card-lift: 0 22px 42px -14px rgba(45, 10, 12, 0.34), 0 0 0 2px var(--gold-warm);
+  /* Purposeful Motion Curves */
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.38, 0.64, 1);
 }
