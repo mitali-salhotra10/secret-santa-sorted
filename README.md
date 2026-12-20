@@ -1,26 +1,37 @@
 # Secret Santa, Sorted
 
-A Secret Santa exchange app built to keep gift exchanges intact when someone drops out, protecting people who have already bought their gifts and minimizing reassignments across the group.
+A Secret Santa exchange app designed to handle one of the most frustrating parts of group gifting: someone dropping out after the draw.
 
 ## The Problem
 
-Most Secret Santa tools generate a random matching and treat a later dropout as either an error or a reason to redo the entire draw. Once people have already checked their matches or purchased gifts, starting over wastes money and creates confusion for the whole group.
+Most Secret Santa apps rely on a complete re-draw when a participant drops out. That can change assignments for people who have already bought their gifts.
+
+Secret Santa, Sorted takes a different approach. It generates assignments with future dropouts in mind and repairs the exchange with as few changes to existing assignments as possible.
 
 ## What It Does
 
-- **Create & manage exchanges:** Organizers set up an exchange, add participants, configure pair exclusions (one-way or mutual), rotate/revoke tokens, and reopen persisted exchanges across sessions using their Swap ID and host token (the quick-switch list stays in browser memory only so tokens are never stored in the browser).
-- **Generate a repair-ready draw:** Produces valid, randomized assignments that respect exclusions and leave fewer fragile handovers if someone later drops out.
-- **Private gift box & gift locks:** Participants look up only their own match using their private token, unwrap their gift box without exposing other matches, and lock their assignment once they buy a gift.
-- **Minimal-change dropout repair:** When a participant drops out, the exchange repairs affected pairings around locked gifts instead of reshuffling everyone, or lets the organizer reset and re-draw if existing locks block a valid repair.
-- **Interactive 3D experience & engine benchmarks:** Includes an interactive 3D gift portal and snowy village visualization tied to exchange states, plus a benchmark runner (`npm run benchmark`) comparing repair outcomes against ordinary draws.
+- Create and manage Secret Santa exchanges, and reopen persisted swaps across refreshes using their Swap ID and host token (the quick-switch list stays in browser memory only so tokens are never persisted in the browser).
+- Add participants and set one-way or mutual gifting exclusions.
+- Generate assignments using a repair-aware matching algorithm.
+- Give each participant private access to their assigned recipient.
+- Let participants lock their gift once it has been purchased.
+- Handle participant dropouts with a minimum-change repair algorithm, or recover and re-draw if existing locks block a valid repair.
+- Rotate and revoke organizer and participant access tokens.
+- Compare ordinary draws with repair-ready draws via the benchmark runner (`npm run benchmark`).
 
 ## Tech Stack
 
-- **Frontend:** React, TypeScript, Vite, Motion, Three.js (`@react-three/fiber`, `@react-three/drei`), Lucide Icons
-- **Backend & Storage:** Node.js HTTP server (TypeScript), AWS Lambda handler adapter, local JSON file store / in-memory store / DynamoDB adapter
-- **Testing:** Vitest, `jsdom`
+**Frontend:** React, TypeScript, Vite
 
-## Local Setup & Commands
+**Backend:** Node.js, TypeScript
+
+**3D & Animation:** Three.js, React Three Fiber, React Three Drei, Motion
+
+**Storage & Deployment:** Local JSON file store / in-memory store / DynamoDB adapter (`DynamoDBLocal` endpoint support), AWS Lambda adapter, API Gateway HTTP API, AWS SAM (`template.yaml`), AWS Amplify config (`amplify.yml`)
+
+**Testing:** Vitest, `jsdom`
+
+## Run Locally
 
 Requires **Node.js 22+**.
 
@@ -28,20 +39,24 @@ Requires **Node.js 22+**.
 npm ci
 ```
 
-Run the backend API and Vite frontend in separate terminals:
+Start the API:
 
 ```bash
-# Terminal 1: API server on http://localhost:3001
 npm run dev:api
+```
 
-# Terminal 2: Vite dev server on http://localhost:5173
+Start the frontend in a separate terminal:
+
+```bash
 npm run dev
 ```
 
-Build and test commands:
+Open `http://localhost:5173`.
+
+## Build & Test
 
 ```bash
-npm test              # Run the Vitest test suite
-npm run build         # Type-check and build the frontend to dist/
-npm run build:server  # Build the Node/Lambda server bundle to dist-server/
+npm test
+npm run build
+npm run build:server
 ```
