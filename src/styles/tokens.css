@@ -1,43 +1,38 @@
 :root {
-  /* Core Christmas & Funky Festive Palette */
-  --cranberry: #D6243E;
-  --crimson-deep: #7B1126;
-  --berry-velvet: #5B0F20;
-  --plum-festive: #6E256D;
-  --evergreen: #14744F;
-  --pine: #0B3A2A;
-  --mint-holly: #5CE0A8;
-  --icy-blue: #B9E6FF;
-  --winter-blue: #1D6E96;
-  --snow-white: #FFFDF8;
-  --warm-cream: #FFF6E8;
-  --champagne-gold: #FFD166;
-  --midnight-navy: #14263C;
+  /* Royal Christmas Core Palette */
+  --royal-cranberry: #8F1D2C;
+  --deep-festive-red: #641B27;
+  --evergreen: #164B3B;
+  --royal-forest: #245C46;
+  --winter-blue: #789BB8;
+  --deep-royal-blue: #263F66;
+  --warm-snow: #FAF8F1;
+  --antique-cream: #EEE5D3;
 
-  /* Functional Festive Studio Surfaces & Ink */
-  --surface-cream: #F6FBF8;
-  --surface-snow: #FFFDF8;
-  --surface-linen: #EAF4EE;
-  --ink-pine: #0B3A2A;
-  --ink-slate: #225442;
-  --ink-muted: #4D7466;
-  --border-editorial: rgba(11, 58, 42, 0.16);
-  --border-editorial-strong: rgba(11, 58, 42, 0.3);
+  /* Restrained Metallic & Frost Accents */
+  --champagne-gold: #C6A15B;
+  --muted-brass: #A9854C;
+  --frosted-pale-blue: #DCE8EF;
 
-  /* Story Scene Glass & Highlights */
-  --glass-pine: rgba(11, 58, 42, 0.78);
-  --glass-navy: rgba(20, 38, 60, 0.74);
-  --glass-crimson: rgba(123, 17, 38, 0.76);
-  --glass-cream: rgba(255, 253, 248, 0.92);
-  --border-icy: rgba(185, 230, 255, 0.3);
-  --border-gold: rgba(255, 209, 102, 0.55);
+  /* Semantic Surface & Ink Aliases */
+  --ink-forest: #13392D;
+  --ink-muted: #4C695E;
+  --ink-wine: #4A141E;
+  --rule-brass: rgba(169, 133, 76, 0.36);
+  --rule-brass-strong: rgba(198, 161, 91, 0.65);
+  --rule-forest: rgba(22, 75, 59, 0.16);
+  --glass-evergreen: rgba(22, 75, 59, 0.72);
+  --glass-royal-blue: rgba(38, 63, 102, 0.74);
+  --glass-crimson: rgba(100, 27, 39, 0.8);
+  --glass-cream: rgba(250, 248, 241, 0.92);
 
-  /* Coherent 3-Family Typography */
+  /* Editorial & Display Typography */
+  --font-editorial: 'Cormorant Garamond', Georgia, serif;
   --font-display: 'Fraunces', Georgia, serif;
-  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'DM Mono', ui-monospace, monospace;
 
-  /* Purposeful Motion Curves */
+  /* Tactile Motion Timing */
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.38, 0.64, 1);
+  --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
 }

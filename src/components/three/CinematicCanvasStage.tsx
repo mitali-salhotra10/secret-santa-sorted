@@ -105,6 +105,12 @@ export function CinematicCanvasStage({
     tier === 'mobile' ? [1, 1.3] : tier === 'tablet' ? [1, 1.55] : [1, 1.85];
   const shouldTick = isPageVisible && !reducedMotion;
 
+  const defaultLoading = (
+    <div className="world-canvas-loading" aria-hidden="true">
+      <span className="loading-lantern-ring" />
+    </div>
+  );
+
   return (
     <div
       className={`world-canvas-shell ${className}`}
@@ -113,7 +119,7 @@ export function CinematicCanvasStage({
       aria-label={ariaLabel}
     >
       <ThreeStageBoundary fallback={fallback}>
-        <Suspense fallback={loadingPlaceholder ?? fallback}>
+        <Suspense fallback={loadingPlaceholder ?? defaultLoading}>
           <ThreeStageCanvas
             maxDpr={maxDpr}
             shadows={initialGlConfig.shadows}

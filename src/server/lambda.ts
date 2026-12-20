@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { createApiHandler } from './app.ts';
+import {
+  createCognitoVerifierFromConfig,
+  type CognitoJwtVerifier
+} from './auth/cognitoJwt.ts';
 import { validateRuntimeConfig } from './config.ts';
 import { DynamoExchangeStore } from './dynamoStore.ts';
 import type { ExchangeStore } from './store.ts';
@@ -7,9 +11,11 @@ import type { ExchangeStore } from './store.ts';
 export const MAX_LAMBDA_BODY_BYTES = 1024 * 1024;
 
 export interface ApiGatewayHttpEvent {
+  version?: string;
   rawPath?: string;
   requestContext?: {
     requestId?: string;
+    stage?: string;
     http?: {
       method?: string;
       path?: string;
@@ -32,13 +38,30 @@ export function resetLambdaHandlerForTests(): void {
   cachedLambdaRunner = null;
 }
 
+function normalizeGatewayPath(event: ApiGatewayHttpEvent): string {
+  const raw = event.rawPath ?? event.requestContext?.http?.path ?? '/';
+  const stage = event.requestContext?.stage;
+  if (stage && stage !== '$default' && raw.startsWith(`/${stage}/`)) {
+    return raw.slice(stage.length + 1);
+  }
+  return raw;
+}
+
 export function createLambdaHandler(options?: {
   env?: Record<string, string | undefined>;
   store?: ExchangeStore;
+  cognitoVerifier?: CognitoJwtVerifier;
 }) {
   const env = options?.env ?? process.env;
   const config = validateRuntimeConfig(env, 'lambda');
-  const store = options?.store ?? new DynamoExchangeStore(config.dynamoTable!);
+  const store =
+    options?.store ??
+    new DynamoExchangeStore(config.dynamoTable!, {
+      endpoint: config.dynamoEndpoint,
+      region: config.awsRegion
+    });
+  const cognitoVerifier =
+    options?.cognitoVerifier ?? createCognitoVerifierFromConfig(config.cognito);
 
   const api = createApiHandler({
     store,
@@ -47,13 +70,15 @@ export function createLambdaHandler(options?: {
     isProduction: config.isProduction,
     liveBenchmarksEnabled: config.liveBenchmarksEnabled,
     publicBenchmarksEnabled: config.publicBenchmarksEnabled,
-    adminApiToken: config.adminApiToken
+    adminApiToken: config.adminApiToken,
+    authMode: config.authMode,
+    cognitoVerifier
   });
 
   return async function lambdaHandler(event: ApiGatewayHttpEvent): Promise<ApiGatewayHttpResult> {
     const requestId = event.requestContext?.requestId ?? randomUUID();
     const method = event.requestContext?.http?.method ?? 'GET';
-    const path = event.rawPath ?? event.requestContext?.http?.path ?? '/';
+    const path = normalizeGatewayPath(event);
 
     let parsedBody: unknown;
     if (event.body) {

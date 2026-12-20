@@ -98,6 +98,17 @@ describe('AWS Lambda HTTP API adapter integration', () => {
     });
     expect(rawPathPrecedence.statusCode).toBe(200);
 
+    // Non-$default API Gateway stage prefix is normalized cleanly
+    const stagedPathRes = await lambda({
+      rawPath: '/prod/api/health',
+      requestContext: {
+        requestId: 'staged-path-1',
+        stage: 'prod',
+        http: { method: 'GET', path: '/prod/api/health' }
+      }
+    });
+    expect(stagedPathRes.statusCode).toBe(200);
+
     // OPTIONS preflight returns 204 with empty body
     const preflight = await lambda({
       rawPath: '/api/exchanges',

@@ -1,17 +1,36 @@
+export type AuthMode = 'token' | 'hybrid' | 'cognito';
+
+export interface CognitoAuthConfig {
+  region: string;
+  userPoolId?: string;
+  issuer: string;
+  audience: string;
+  jwksUri: string;
+}
+
 export interface RuntimeConfig {
   isProduction: boolean;
+  isSamLocal: boolean;
   storageDriver: 'memory' | 'file' | 'dynamodb';
   port: number;
   dataDir?: string;
   dynamoTable?: string;
+  dynamoEndpoint?: string;
+  awsRegion?: string;
   allowedOrigins: string[];
   liveBenchmarksEnabled: boolean;
   publicBenchmarksEnabled: boolean;
   adminApiToken?: string;
   serveStatic: boolean;
+  authMode: AuthMode;
+  cognito?: CognitoAuthConfig;
 }
 
 export function isProductionEnv(env: Record<string, string | undefined> = process.env): boolean {
+  const isSamLocal = env.AWS_SAM_LOCAL === 'true';
+  if (isSamLocal) {
+    return env.NODE_ENV === 'production';
+  }
   return env.NODE_ENV === 'production' || Boolean(env.AWS_LAMBDA_FUNCTION_NAME);
 }
 
@@ -63,12 +82,112 @@ export function parseAllowedOrigins(
   return parts.map(origin => new URL(origin).origin);
 }
 
+function parseOptionalHttpUrl(
+  raw: string | undefined,
+  label: string,
+  requireHttps: boolean
+): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`CONFIG_ERROR: Invalid ${label} URL "${trimmed}".`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`CONFIG_ERROR: ${label} "${trimmed}" must use http or https.`);
+  }
+  if (requireHttps && parsed.protocol !== 'https:') {
+    throw new Error(`CONFIG_ERROR: Production ${label} "${trimmed}" must use https.`);
+  }
+  return trimmed.replace(/\/+$/, '');
+}
+
+function parseCognitoConfig(
+  env: Record<string, string | undefined>,
+  awsRegion: string | undefined,
+  requireHttps: boolean
+): { authMode: AuthMode; cognito?: CognitoAuthConfig } {
+  const userPoolId = env.COGNITO_USER_POOL_ID?.trim() || undefined;
+  const audience =
+    env.COGNITO_AUDIENCE?.trim() || env.COGNITO_CLIENT_ID?.trim() || undefined;
+  const explicitIssuer = parseOptionalHttpUrl(env.COGNITO_ISSUER, 'COGNITO_ISSUER', requireHttps);
+  const explicitJwksUri = parseOptionalHttpUrl(
+    env.COGNITO_JWKS_URI,
+    'COGNITO_JWKS_URI',
+    requireHttps
+  );
+
+  const hasAnyCognitoSetting = Boolean(
+    userPoolId || audience || explicitIssuer || explicitJwksUri
+  );
+
+  const rawAuthMode = env.AUTH_MODE?.trim().toLowerCase();
+  let authMode: AuthMode;
+  if (!rawAuthMode) {
+    authMode = hasAnyCognitoSetting ? 'hybrid' : 'token';
+  } else if (rawAuthMode === 'token' || rawAuthMode === 'hybrid' || rawAuthMode === 'cognito') {
+    authMode = rawAuthMode;
+  } else {
+    throw new Error(`CONFIG_ERROR: Unsupported AUTH_MODE "${rawAuthMode}".`);
+  }
+
+  if (authMode === 'token' && !hasAnyCognitoSetting) {
+    return { authMode };
+  }
+
+  if (!hasAnyCognitoSetting && (authMode === 'hybrid' || authMode === 'cognito')) {
+    throw new Error(
+      `CONFIG_ERROR: AUTH_MODE="${authMode}" requires COGNITO_USER_POOL_ID (or COGNITO_ISSUER) and COGNITO_CLIENT_ID / COGNITO_AUDIENCE.`
+    );
+  }
+
+  if (!audience) {
+    throw new Error(
+      'CONFIG_ERROR: COGNITO_CLIENT_ID or COGNITO_AUDIENCE is required when Cognito auth is configured.'
+    );
+  }
+
+  const inferredPoolRegion =
+    userPoolId && userPoolId.includes('_') ? userPoolId.split('_')[0] : undefined;
+  const region =
+    env.COGNITO_REGION?.trim() || awsRegion || inferredPoolRegion || 'us-east-1';
+
+  const issuer =
+    explicitIssuer ??
+    (userPoolId
+      ? `https://cognito-idp.${region}.amazonaws.com/${userPoolId}`
+      : undefined);
+  if (!issuer) {
+    throw new Error(
+      'CONFIG_ERROR: COGNITO_USER_POOL_ID or COGNITO_ISSUER must be set when Cognito auth is configured.'
+    );
+  }
+
+  const jwksUri = explicitJwksUri ?? `${issuer}/.well-known/jwks.json`;
+
+  return {
+    authMode,
+    cognito: {
+      region,
+      ...(userPoolId ? { userPoolId } : {}),
+      issuer,
+      audience,
+      jwksUri
+    }
+  };
+}
+
 export function validateRuntimeConfig(
   env: Record<string, string | undefined> = process.env,
   runtime: 'node' | 'lambda' = 'node'
 ): RuntimeConfig {
+  const isSamLocal = env.AWS_SAM_LOCAL === 'true';
   const production = isProductionEnv(env);
   const allowedOrigins = parseAllowedOrigins(env.ALLOWED_ORIGIN, production);
+  const awsRegion = env.AWS_REGION?.trim() || env.AWS_DEFAULT_REGION?.trim() || undefined;
 
   let storageDriver: 'memory' | 'file' | 'dynamodb';
   if (runtime === 'lambda') {
@@ -88,6 +207,12 @@ export function validateRuntimeConfig(
     );
   }
 
+  const dynamoEndpoint = parseOptionalHttpUrl(
+    env.DYNAMODB_ENDPOINT,
+    'DYNAMODB_ENDPOINT',
+    production && !isSamLocal
+  );
+
   const rawPort = env.PORT ?? '3001';
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -105,16 +230,27 @@ export function validateRuntimeConfig(
     );
   }
 
+  const { authMode, cognito } = parseCognitoConfig(
+    env,
+    awsRegion,
+    production && !isSamLocal
+  );
+
   return {
     isProduction: production,
+    isSamLocal,
     storageDriver,
     port,
     dataDir: env.DATA_DIR,
     dynamoTable,
+    dynamoEndpoint,
+    awsRegion,
     allowedOrigins,
     liveBenchmarksEnabled,
     publicBenchmarksEnabled: env.EXPOSE_PUBLIC_BENCHMARKS !== 'false',
     adminApiToken,
-    serveStatic: env.SERVE_STATIC === 'true'
+    serveStatic: env.SERVE_STATIC === 'true',
+    authMode,
+    ...(cognito ? { cognito } : {})
   };
 }

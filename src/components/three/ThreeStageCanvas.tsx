@@ -30,7 +30,7 @@ export function ThreeStageCanvas({
       gl={{
         antialias,
         alpha: true,
-        powerPreference: 'high-performance'
+        powerPreference: 'default'
       }}
       onCreated={({ gl }) => {
         gl.domElement.addEventListener(

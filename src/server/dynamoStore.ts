@@ -1,4 +1,8 @@
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  CreateTableCommand,
+  DescribeTableCommand,
+  DynamoDBClient
+} from '@aws-sdk/client-dynamodb';
 import {
   DeleteCommand,
   DynamoDBDocumentClient,
@@ -9,6 +13,11 @@ import {
 import { ConcurrencyError, StorageError } from './errors.ts';
 import type { ExchangeStore } from './store.ts';
 import type { StoredExchange } from './types.ts';
+
+export interface DynamoClientConfig {
+  endpoint?: string;
+  region?: string;
+}
 
 export interface DynamoDocumentClientLike {
   send(command: unknown): Promise<Record<string, unknown>>;
@@ -45,14 +54,112 @@ const DEFAULT_COMMANDS: DynamoCommandFactories = {
   DeleteCommand
 };
 
-function isConditionalFailure(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
+function isDocumentClientLike(
+  candidate: DynamoDocumentClientLike | DynamoClientConfig | undefined
+): candidate is DynamoDocumentClientLike {
+  return Boolean(candidate && typeof (candidate as DynamoDocumentClientLike).send === 'function');
+}
+
+function getErrorName(err: unknown): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
   const candidate = err as { name?: string; Code?: string; __type?: string };
-  return (
-    candidate.name === 'ConditionalCheckFailedException' ||
-    candidate.Code === 'ConditionalCheckFailedException' ||
-    candidate.__type === 'ConditionalCheckFailedException'
-  );
+  return candidate.name ?? candidate.Code ?? candidate.__type;
+}
+
+function isConditionalFailure(err: unknown): boolean {
+  return getErrorName(err) === 'ConditionalCheckFailedException';
+}
+
+export function createDynamoClient(config?: DynamoClientConfig): DynamoDBClient {
+  const endpoint = config?.endpoint?.trim() || undefined;
+  const region =
+    config?.region?.trim() || process.env.AWS_REGION?.trim() || process.env.AWS_DEFAULT_REGION?.trim();
+
+  if (endpoint) {
+    // Local DynamoDB / LocalStack endpoints still require a region and credentials for SDK v3 SigV4 signing.
+    const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim() || 'local';
+    const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim() || 'local';
+    return new DynamoDBClient({
+      endpoint,
+      region: region || 'us-east-1',
+      credentials: {
+        accessKeyId,
+        secretAccessKey
+      }
+    });
+  }
+
+  // Real AWS environments rely on the standard AWS SDK credential provider chain / IAM execution role.
+  return new DynamoDBClient(region ? { region } : {});
+}
+
+export function createDynamoDocumentClient(config?: DynamoClientConfig): DynamoDocumentClientLike {
+  return DynamoDBDocumentClient.from(createDynamoClient(config), {
+    marshallOptions: {
+      removeUndefinedValues: true
+    }
+  });
+}
+
+/**
+ * Ensures the DynamoDB exchanges table exists with the same schema defined in template.yaml
+ * (`id` String HASH key, `PAY_PER_REQUEST`). Intended for DynamoDB Local / local setup.
+ */
+export async function ensureExchangesTable(
+  tableName: string,
+  config?: DynamoClientConfig,
+  rawClient?: { send(command: unknown): Promise<Record<string, unknown>> }
+): Promise<'already_exists' | 'created'> {
+  if (!tableName || !tableName.trim()) {
+    throw new Error('ensureExchangesTable requires a non-empty tableName.');
+  }
+  const normalizedTable = tableName.trim();
+  const client = rawClient ?? createDynamoClient(config);
+
+  try {
+    await client.send(new DescribeTableCommand({ TableName: normalizedTable }));
+    return 'already_exists';
+  } catch (err) {
+    if (getErrorName(err) !== 'ResourceNotFoundException') {
+      throw new StorageError(
+        err instanceof Error
+          ? `Failed to inspect DynamoDB table "${normalizedTable}": ${err.message}`
+          : `Failed to inspect DynamoDB table "${normalizedTable}".`
+      );
+    }
+  }
+
+  try {
+    await client.send(
+      new CreateTableCommand({
+        TableName: normalizedTable,
+        BillingMode: 'PAY_PER_REQUEST',
+        AttributeDefinitions: [{ AttributeName: 'id', AttributeType: 'S' }],
+        KeySchema: [{ AttributeName: 'id', KeyType: 'HASH' }]
+      })
+    );
+  } catch (err) {
+    if (getErrorName(err) === 'ResourceInUseException') {
+      return 'already_exists';
+    }
+    throw new StorageError(
+      err instanceof Error
+        ? `Failed to create DynamoDB table "${normalizedTable}": ${err.message}`
+        : `Failed to create DynamoDB table "${normalizedTable}".`
+    );
+  }
+
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const described = (await client.send(
+      new DescribeTableCommand({ TableName: normalizedTable })
+    )) as { Table?: { TableStatus?: string } };
+    if (described.Table?.TableStatus === 'ACTIVE') {
+      return 'created';
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
+  return 'created';
 }
 
 /**
@@ -66,14 +173,16 @@ export class DynamoExchangeStore implements ExchangeStore {
 
   constructor(
     tableName: string,
-    client?: DynamoDocumentClientLike,
+    clientOrConfig?: DynamoDocumentClientLike | DynamoClientConfig,
     commands: DynamoCommandFactories = DEFAULT_COMMANDS
   ) {
     if (!tableName || !tableName.trim()) {
       throw new Error('DynamoExchangeStore requires a non-empty tableName.');
     }
     this.tableName = tableName.trim();
-    this.client = client ?? DynamoDBDocumentClient.from(new DynamoDBClient({}));
+    this.client = isDocumentClientLike(clientOrConfig)
+      ? clientOrConfig
+      : createDynamoDocumentClient(clientOrConfig);
     this.commands = commands;
   }
 

@@ -1,19 +1,8 @@
-import { motion } from 'motion/react';
-import {
-  BarChart3,
-  Bookmark,
-  Gift,
-  Menu,
-  Sparkles,
-  Trees,
-  Volume2,
-  VolumeX,
-  X
-} from 'lucide-react';
-import { useState } from 'react';
-import { useMotionCapabilities } from '../client/useMotionCapabilities';
+import { Bookmark, Menu, Volume2, VolumeX, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useState } from 'react';
 
-export type NavSectionId = 'portal' | 'story' | 'organizer' | 'participant' | 'benchmarks';
+export type NavSectionId = 'portal' | 'story' | 'organizer' | 'participant';
 
 interface CircularNavbarProps {
   activeSection: NavSectionId;
@@ -22,38 +11,16 @@ interface CircularNavbarProps {
   onToggleSound?: () => void;
   activeExchangeName?: string | null;
   savedCount?: number;
-  theme?: 'story' | 'cream';
+  theme?: 'story' | 'cream' | 'velvet';
   onOpenSaved?: () => void;
 }
 
-const PRIMARY_NAV_ITEMS: Array<{
-  id: NavSectionId;
-  label: string;
-  short: string;
-}> = [
-  { id: 'portal', label: 'Unwrap', short: 'Unwrap' },
-  { id: 'story', label: 'Village', short: 'Village' },
-  { id: 'organizer', label: 'Host a Swap', short: 'Host' },
-  { id: 'participant', label: 'My Gift Box', short: 'Gift Box' },
-  { id: 'benchmarks', label: 'Proof', short: 'Proof' }
+const NAV_ITEMS: Array<{ id: NavSectionId; label: string }> = [
+  { id: 'portal', label: 'Courtyard' },
+  { id: 'story', label: 'Village' },
+  { id: 'organizer', label: 'Host Atelier' },
+  { id: 'participant', label: 'Gift Chamber' }
 ];
-
-function NavIcon({ id }: { id: NavSectionId }) {
-  const size = 15;
-  const strokeWidth = 1.85;
-  switch (id) {
-    case 'portal':
-      return <Gift size={size} strokeWidth={strokeWidth} aria-hidden="true" />;
-    case 'story':
-      return <Trees size={size} strokeWidth={strokeWidth} aria-hidden="true" />;
-    case 'organizer':
-      return <Sparkles size={size} strokeWidth={strokeWidth} aria-hidden="true" />;
-    case 'participant':
-      return <Gift size={size} strokeWidth={strokeWidth} aria-hidden="true" />;
-    case 'benchmarks':
-      return <BarChart3 size={size} strokeWidth={strokeWidth} aria-hidden="true" />;
-  }
-}
 
 export function CircularNavbar({
   activeSection,
@@ -62,174 +29,184 @@ export function CircularNavbar({
   onToggleSound,
   activeExchangeName,
   savedCount = 0,
-  theme = 'story',
+  theme = 'velvet',
   onOpenSaved
 }: CircularNavbarProps) {
-  const { tier, reducedMotion } = useMotionCapabilities();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 940 : false
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  if (tier === 'mobile') {
-    return (
-      <header className={`mobile-nav-shell theme-${theme}`}>
-        <nav className="mobile-nav-bar" aria-label="Primary navigation">
-          <button
-            type="button"
-            className="nav-brand-link"
-            onClick={() => {
-              onNavigate('portal');
-              setMobileOpen(false);
-            }}
-            aria-label="Back to homepage"
-          >
-            <span className="brand-seal" aria-hidden="true">S</span>
-            <span className="brand-wordmark">
-              Secret Santa, <em>Sorted</em>
-            </span>
-          </button>
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth <= 940);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
-          <div className="mobile-nav-actions">
-            {onToggleSound && (
-              <button
-                type="button"
-                className="nav-icon-btn"
-                onClick={onToggleSound}
-                aria-label={soundEnabled ? 'Mute holiday sound effects' : 'Enable holiday sound effects'}
-              >
-                {soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
-              </button>
-            )}
-            <button
-              type="button"
-              className="world-orb-toggle mobile-menu-trigger"
-              onClick={() => setMobileOpen(prev => !prev)}
-              aria-expanded={mobileOpen}
-              aria-label="Toggle navigation menu"
-            >
-              {mobileOpen ? <X size={19} /> : <Menu size={19} />}
-            </button>
-          </div>
-        </nav>
-
-        {mobileOpen && (
-          <div className="world-mobile-ring mobile-nav-drawer" role="menu">
-            {activeExchangeName && (
-              <div className="mobile-active-swap">
-                <span className="mono-label">Active Exchange</span>
-                <strong>{activeExchangeName}</strong>
-              </div>
-            )}
-
-            {PRIMARY_NAV_ITEMS.map(item => {
-              const isActive = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="menuitem"
-                  className={`world-mobile-pill mobile-drawer-link ${
-                    item.id === 'organizer' ? 'is-cta' : ''
-                  } ${isActive ? 'is-active' : ''}`}
-                  onClick={() => {
-                    onNavigate(item.id);
-                    setMobileOpen(false);
-                  }}
-                >
-                  <NavIcon id={item.id} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-
-            {onOpenSaved && (
-              <button
-                type="button"
-                role="menuitem"
-                className="world-mobile-pill mobile-drawer-link"
-                onClick={() => {
-                  onOpenSaved();
-                  setMobileOpen(false);
-                }}
-              >
-                <Bookmark size={15} aria-hidden="true" />
-                <span>Saved Swaps ({savedCount})</span>
-              </button>
-            )}
-          </div>
-        )}
-      </header>
-    );
+  function navigateTo(section: NavSectionId) {
+    setMobileMenuOpen(false);
+    onNavigate(section);
   }
 
   return (
-    <header className={`world-topbar-wrap editorial-nav-wrap theme-${theme}`}>
-      <nav className="world-topbar editorial-topbar" aria-label="Primary navigation">
-        <button
-          type="button"
-          className="nav-brand-link"
-          onClick={() => onNavigate('portal')}
-          aria-label="Back to gift portal"
-        >
-          <span className="brand-seal" aria-hidden="true">S</span>
-          <span className="brand-wordmark">
-            Secret Santa, <em>Sorted</em>
-          </span>
-        </button>
+    <header className={`world-topbar-wrap theme-${theme}`} role="banner">
+      <div className={`world-topbar circular-pill-nav theme-${theme}`}>
+        <div className="world-topbar-inner">
+          <button
+            type="button"
+            className="world-brand-btn"
+            onClick={() => navigateTo('portal')}
+            aria-label="Return to Royal Courtyard home"
+          >
+            <span className="royal-wax-seal" aria-hidden="true">
+              S·S
+            </span>
+            <span className="world-brand-text">
+              <strong>Secret Santa, Sorted</strong>
+              <span className="world-brand-sub">Royal Exchange</span>
+            </span>
+          </button>
 
-        <div className="world-nav-track editorial-nav-center">
-          {PRIMARY_NAV_ITEMS.map(item => {
-            const isActive = activeSection === item.id;
-            const isPrimaryCta = item.id === 'organizer';
-            return (
+          {!isMobile && (
+            <nav className="world-nav-links" aria-label="Primary sections">
+              {NAV_ITEMS.map(item => {
+                const active = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`world-nav-item ${active ? 'is-active' : ''}`}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => navigateTo(item.id)}
+                  >
+                    <span>{item.label}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="royalNavPill"
+                        className="world-nav-underline"
+                        transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          <div className="world-topbar-actions">
+            {!isMobile && onOpenSaved && (activeExchangeName || savedCount > 0) && (
               <button
-                key={item.id}
                 type="button"
-                className={`world-nav-item editorial-nav-link ${
-                  isPrimaryCta ? 'is-host-cta' : ''
-                } ${isActive ? 'is-active' : ''}`}
-                onClick={() => onNavigate(item.id)}
-                aria-current={isActive ? 'page' : undefined}
+                className="world-saved-trigger"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenSaved();
+                }}
+                title="Browse saved exchanges"
               >
-                {isPrimaryCta && <NavIcon id={item.id} />}
-                <span>{item.label}</span>
-                {isActive && !isPrimaryCta && (
-                  <motion.span
-                    layoutId={reducedMotion ? undefined : 'nav-active-underline'}
-                    className="nav-active-bar"
-                    transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                  />
+                <Bookmark size={13} aria-hidden="true" />
+                <span>
+                  {activeExchangeName
+                    ? activeExchangeName.length > 16
+                      ? `${activeExchangeName.slice(0, 16)}…`
+                      : activeExchangeName
+                    : `Saved (${savedCount})`}
+                </span>
+              </button>
+            )}
+
+            {onToggleSound && (
+              <button
+                type="button"
+                className="world-sound-btn"
+                onClick={onToggleSound}
+                aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+                aria-pressed={soundEnabled}
+                title={soundEnabled ? 'Sound On' : 'Sound Off'}
+              >
+                {soundEnabled ? (
+                  <Volume2 size={16} aria-hidden="true" />
+                ) : (
+                  <VolumeX size={16} aria-hidden="true" />
                 )}
               </button>
-            );
-          })}
+            )}
+
+            {!isMobile && activeSection !== 'organizer' && (
+              <button
+                type="button"
+                className="world-cta-chip"
+                onClick={() => navigateTo('organizer')}
+              >
+                Host a Swap
+              </button>
+            )}
+
+            {isMobile && (
+              <button
+                type="button"
+                className="world-orb-toggle"
+                onClick={() => setMobileMenuOpen(prev => !prev)}
+                aria-expanded={mobileMenuOpen}
+                aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              >
+                {mobileMenuOpen ? (
+                  <X size={20} aria-hidden="true" />
+                ) : (
+                  <Menu size={20} aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="editorial-nav-utility">
-          {onOpenSaved && (
-            <button
-              type="button"
-              className="nav-saved-link"
-              onClick={onOpenSaved}
-              title={activeExchangeName ? `Active: ${activeExchangeName}` : 'View saved and reopened swaps'}
+        <AnimatePresence>
+          {isMobile && mobileMenuOpen && (
+            <motion.nav
+              className="world-mobile-ring"
+              aria-label="Mobile navigation"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
-              <Bookmark size={14} aria-hidden="true" />
-              <span>Saved</span>
-              {savedCount > 0 && <span className="nav-count-dot">{savedCount}</span>}
-            </button>
-          )}
+              <div className="world-mobile-grid">
+                {NAV_ITEMS.map((item, idx) => {
+                  const active = activeSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`world-mobile-item ${active ? 'is-active' : ''}`}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => navigateTo(item.id)}
+                    >
+                      <span className="mobile-numeral">0{idx + 1}</span>
+                      <span className="mobile-title">{item.label}</span>
+                    </button>
+                  );
+                })}
 
-          {onToggleSound && (
-            <button
-              type="button"
-              className="nav-icon-btn"
-              onClick={onToggleSound}
-              aria-label={soundEnabled ? 'Mute holiday sound effects' : 'Enable holiday sound effects'}
-              title={soundEnabled ? 'Sound On' : 'Muted'}
-            >
-              {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            </button>
+                {onOpenSaved && (activeExchangeName || savedCount > 0) && (
+                  <button
+                    type="button"
+                    className="world-mobile-item is-saved"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenSaved();
+                    }}
+                  >
+                    <span className="mobile-numeral">
+                      <Bookmark size={14} aria-hidden="true" />
+                    </span>
+                    <span className="mobile-title">Saved Swaps ({savedCount})</span>
+                  </button>
+                )}
+              </div>
+            </motion.nav>
           )}
-        </div>
-      </nav>
+        </AnimatePresence>
+      </div>
     </header>
   );
 }

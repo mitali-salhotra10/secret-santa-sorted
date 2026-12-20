@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { MotionConfig } from 'motion/react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   apiClient,
-  type BenchmarkComparisonReport,
   type ExchangeSummaryView,
   type ExchangeView,
   type ParticipantAssignmentView,
@@ -16,7 +16,7 @@ import { WorldExperienceShell } from './components/WorldExperienceShell';
 import './styles/tokens.css';
 import './style.css';
 
-type Tab = 'organizer' | 'participant' | 'benchmarks';
+type Tab = 'organizer' | 'participant';
 
 export function App() {
   const portalTopRef = useRef<HTMLDivElement | null>(null);
@@ -67,6 +67,7 @@ export function App() {
   // Create & reopen exchange forms
   const [newName, setNewName] = useState('');
   const [newDetails, setNewDetails] = useState('');
+  const [createBusy, setCreateBusy] = useState(false);
   const [reopenExchangeId, setReopenExchangeId] = useState('');
   const [reopenOrganizerToken, setReopenOrganizerToken] = useState('');
   const [reopenBusy, setReopenBusy] = useState(false);
@@ -101,19 +102,6 @@ export function App() {
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lockBusy, setLockBusy] = useState(false);
 
-  // Benchmarks
-  const [benchmarkReport, setBenchmarkReport] = useState<BenchmarkComparisonReport | null>(null);
-  const [benchmarkSource, setBenchmarkSource] = useState<string>('');
-  const [benchmarkLoading, setBenchmarkLoading] = useState(false);
-  const [liveBenchmarksMode, setLiveBenchmarksMode] = useState<
-    'unknown' | 'available' | 'disabled' | 'admin_only'
-  >('unknown');
-  const [benchTrials, setBenchTrials] = useState(200);
-  const [benchParticipants, setBenchParticipants] = useState(12);
-  const [benchSamples, setBenchSamples] = useState(200);
-  const [benchLocked, setBenchLocked] = useState(0.4);
-  const [benchCouples, setBenchCouples] = useState(3);
-
   function syncSessionSummary(updated: ExchangeView) {
     const summary: ExchangeSummaryView = {
       id: updated.id,
@@ -129,39 +117,15 @@ export function App() {
     setExchanges(prev => [summary, ...prev.filter(item => item.id !== updated.id)]);
   }
 
-  async function loadLatestBenchmark() {
-    setBenchmarkLoading(true);
-    try {
-      const res = await apiClient.getLatestBenchmark();
-      setBenchmarkReport(res.report);
-      setBenchmarkSource(res.source);
-      if (res.liveBenchmarksEnabled === true && res.liveBenchmarkRequiresAdmin === true) {
-        setLiveBenchmarksMode('admin_only');
-      } else if (res.liveBenchmarksEnabled === true && res.liveBenchmarkRequiresAdmin !== true) {
-        setLiveBenchmarksMode('available');
-      } else {
-        setLiveBenchmarksMode('disabled');
-      }
-    } catch (err) {
-      setLiveBenchmarksMode('disabled');
-      setError(formatRequestError(err, 'Could not load benchmark numbers.'));
-    } finally {
-      setBenchmarkLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void loadLatestBenchmark();
-  }, []);
-
   function clearMessages() {
     setError(null);
     setNotice(null);
   }
 
   function handleNavigate(section: NavSectionId) {
+    clearMessages();
     setActiveSection(section);
-    if (section === 'organizer' || section === 'participant' || section === 'benchmarks') {
+    if (section === 'organizer' || section === 'participant') {
       setActiveTab(section);
     }
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
@@ -255,8 +219,10 @@ export function App() {
 
   async function handleCreateExchange(e: FormEvent) {
     e.preventDefault();
+    if (createBusy) return;
     clearMessages();
     const reqSeq = ++openRequestSeqRef.current;
+    setCreateBusy(true);
     try {
       const res = await apiClient.createExchange(newName, newDetails);
       if (reqSeq !== openRequestSeqRef.current) return;
@@ -272,6 +238,10 @@ export function App() {
     } catch (err) {
       if (reqSeq !== openRequestSeqRef.current) return;
       setError(formatRequestError(err, 'Could not create exchange.'));
+    } finally {
+      if (reqSeq === openRequestSeqRef.current) {
+        setCreateBusy(false);
+      }
     }
   }
 
@@ -917,7 +887,10 @@ export function App() {
       setExchange(res.exchange);
       setRepairOutcome(null);
       setRecoverConfirming(false);
-      if (lookupExchangeId.trim() === res.exchange.id) {
+      if (
+        lookupExchangeId.trim() === res.exchange.id ||
+        assignmentView?.exchangeId === res.exchange.id
+      ) {
         setAssignmentView(null);
       }
       setNotice(
@@ -1041,41 +1014,14 @@ export function App() {
     }
   }
 
-  async function handleRunBenchmark(e: FormEvent) {
-    e.preventDefault();
-    if (liveBenchmarksMode !== 'available') return;
-    clearMessages();
-    setBenchmarkLoading(true);
-    try {
-      const res = await apiClient.runBenchmark({
-        trials: benchTrials,
-        participantCount: benchParticipants,
-        repairReadySamples: benchSamples,
-        lockedFraction: benchLocked,
-        mutualExclusionPairs: benchCouples
-      });
-      setBenchmarkReport(res.report);
-      setBenchmarkSource(res.source);
-      setNotice(`Ran ${res.report.config.trials} practice drops in ${res.report.durationMs} ms!`);
-    } catch (err) {
-      const message = formatRequestError(err, 'Benchmark failed.');
-      if (/disabled/i.test(message)) {
-        setLiveBenchmarksMode('disabled');
-      } else if (/admin/i.test(message)) {
-        setLiveBenchmarksMode('admin_only');
-      }
-      setError(message);
-    } finally {
-      setBenchmarkLoading(false);
-    }
-  }
-
   const canEditSetup = exchange?.status === 'draft' || exchange?.status === 'ready_for_draw';
   const canTriggerDropout =
     exchange?.status === 'draw_generated' ||
     exchange?.status === 'active' ||
     exchange?.status === 'repair_completed';
   const isStoryTheme = activeSection === 'portal' || activeSection === 'story';
+  const envClass = isStoryTheme ? 'env-story' : 'env-velvet';
+  const navbarTheme = isStoryTheme ? 'story' : 'velvet';
   const singlePrivateDelivery =
     participantRevealed &&
     assignmentView?.recipient &&
@@ -1087,18 +1033,19 @@ export function App() {
       : null;
 
   return (
-    <div className={`world-root ${isStoryTheme ? 'env-story' : 'env-cream'}`}>
-      <Snowfall />
-      <CircularNavbar
-        activeSection={activeSection}
-        onNavigate={handleNavigate}
-        soundEnabled={soundEnabled}
-        onToggleSound={() => setSoundEnabled(prev => !prev)}
-        activeExchangeName={exchange?.name ?? null}
-        savedCount={exchanges.length}
-        theme={isStoryTheme ? 'story' : 'cream'}
-        onOpenSaved={handleOpenSaved}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className={`world-root ${envClass}`}>
+        <Snowfall />
+        <CircularNavbar
+          activeSection={activeSection}
+          onNavigate={handleNavigate}
+          soundEnabled={soundEnabled}
+          onToggleSound={() => setSoundEnabled(prev => !prev)}
+          activeExchangeName={exchange?.name ?? null}
+          savedCount={exchanges.length}
+          theme={navbarTheme}
+          onOpenSaved={handleOpenSaved}
+        />
 
       {activeSection === 'portal' && (
         <div ref={portalTopRef} className="world-view-frame">
@@ -1127,6 +1074,7 @@ export function App() {
           <WorldCommandDrawer
             activeTab={activeTab}
             onSelectTab={tab => {
+              clearMessages();
               setActiveTab(tab);
               setActiveSection(tab);
             }}
@@ -1150,6 +1098,7 @@ export function App() {
             setNewName={setNewName}
             newDetails={newDetails}
             setNewDetails={setNewDetails}
+            createBusy={createBusy}
             onCreateExchange={handleCreateExchange}
             reopenExchangeId={reopenExchangeId}
             setReopenExchangeId={setReopenExchangeId}
@@ -1237,25 +1186,11 @@ export function App() {
             lockBusy={lockBusy}
             onToggleLock={handleToggleLock}
             onRevealChange={setParticipantRevealed}
-            liveBenchmarksMode={liveBenchmarksMode}
-            benchTrials={benchTrials}
-            setBenchTrials={setBenchTrials}
-            benchParticipants={benchParticipants}
-            setBenchParticipants={setBenchParticipants}
-            benchSamples={benchSamples}
-            setBenchSamples={setBenchSamples}
-            benchLocked={benchLocked}
-            setBenchLocked={setBenchLocked}
-            benchCouples={benchCouples}
-            setBenchCouples={setBenchCouples}
-            benchmarkLoading={benchmarkLoading}
-            onRunBenchmark={handleRunBenchmark}
-            benchmarkReport={benchmarkReport}
-            benchmarkSource={benchmarkSource}
           />
         </div>
       )}
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
 

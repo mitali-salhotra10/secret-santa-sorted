@@ -3,7 +3,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runBenchmark } from '../engine/benchmark.ts';
 import type { BenchmarkComparisonReport, BenchmarkConfig } from '../engine/benchmark.ts';
-import { isProductionEnv, parseAllowedOrigins } from './config.ts';
+import { isProductionEnv, parseAllowedOrigins, type AuthMode } from './config.ts';
+import {
+  isJwtLike,
+  type CognitoJwtVerifier,
+  type VerifiedJwtIdentity
+} from './auth/cognitoJwt.ts';
 import { AppError } from './errors.ts';
 import { defaultServerLogger, type ServerLogger } from './logger.ts';
 import { hashToken, verifyToken } from './security.ts';
@@ -42,12 +47,18 @@ function extractBearer(headers: Record<string, string | undefined>): string | un
   return match ? match[1].trim() : undefined;
 }
 
-function getOrganizerToken(headers: Record<string, string | undefined>): string | undefined {
-  return getHeader(headers, 'x-organizer-token') ?? extractBearer(headers);
+function getOrganizerToken(
+  headers: Record<string, string | undefined>,
+  bearerFallback?: string
+): string | undefined {
+  return getHeader(headers, 'x-organizer-token') ?? bearerFallback;
 }
 
-function getParticipantToken(headers: Record<string, string | undefined>): string | undefined {
-  return getHeader(headers, 'x-participant-token') ?? extractBearer(headers);
+function getParticipantToken(
+  headers: Record<string, string | undefined>,
+  bearerFallback?: string
+): string | undefined {
+  return getHeader(headers, 'x-participant-token') ?? bearerFallback;
 }
 
 function requireObjectBody(body: unknown): Record<string, unknown> {
@@ -86,6 +97,8 @@ export interface ApiHandlerOptions {
   liveBenchmarksEnabled?: boolean;
   publicBenchmarksEnabled?: boolean;
   adminApiToken?: string;
+  authMode?: AuthMode;
+  cognitoVerifier?: CognitoJwtVerifier;
   logger?: ServerLogger;
 }
 
@@ -105,6 +118,9 @@ export function createApiHandler(options: ApiHandlerOptions) {
     options.publicBenchmarksEnabled ?? process.env.EXPOSE_PUBLIC_BENCHMARKS !== 'false';
   const adminApiToken = options.adminApiToken ?? process.env.ADMIN_API_TOKEN?.trim();
   const adminTokenHash = adminApiToken ? hashToken(adminApiToken) : null;
+  const authMode: AuthMode =
+    options.authMode ?? (options.cognitoVerifier ? 'hybrid' : 'token');
+  const cognitoVerifier = options.cognitoVerifier;
   const logger = options.logger ?? defaultServerLogger;
 
   function resolveCorsOrigin(requestOrigin: string | undefined): {
@@ -218,6 +234,61 @@ export function createApiHandler(options: ApiHandlerOptions) {
         });
       }
 
+      const explicitOrganizerHeader = getHeader(req.headers, 'x-organizer-token')?.trim();
+      const explicitParticipantHeader = getHeader(req.headers, 'x-participant-token')?.trim();
+      const rawBearer = extractBearer(req.headers);
+      let verifiedIdentity: VerifiedJwtIdentity | undefined;
+      let bearerFallbackToken: string | undefined = authMode === 'cognito' ? undefined : rawBearer;
+
+      if (rawBearer && cognitoVerifier && (authMode === 'cognito' || isJwtLike(rawBearer))) {
+        verifiedIdentity = await cognitoVerifier.verifyToken(rawBearer);
+        bearerFallbackToken = undefined;
+      } else if (authMode === 'cognito' && rawBearer) {
+        throw new AppError(401, 'INVALID_TOKEN', 'A valid Cognito JWT bearer token is required.');
+      }
+
+      if (authMode === 'cognito' && path.startsWith('/api/exchanges')) {
+        if (explicitOrganizerHeader || explicitParticipantHeader) {
+          throw new AppError(
+            403,
+            'FORBIDDEN',
+            'Legacy organizer/participant token headers are disabled when AUTH_MODE=cognito.'
+          );
+        }
+        if (!verifiedIdentity) {
+          throw new AppError(
+            401,
+            'UNAUTHORIZED',
+            'Cognito JWT bearer token is required.'
+          );
+        }
+      }
+
+      if (
+        explicitOrganizerHeader &&
+        bearerFallbackToken &&
+        explicitOrganizerHeader !== bearerFallbackToken
+      ) {
+        throw new AppError(403, 'FORBIDDEN', 'Conflicting organizer authentication credentials.');
+      }
+
+      if (
+        explicitParticipantHeader &&
+        bearerFallbackToken &&
+        explicitParticipantHeader !== bearerFallbackToken
+      ) {
+        throw new AppError(403, 'FORBIDDEN', 'Conflicting participant authentication credentials.');
+      }
+
+      const organizerToken =
+        authMode === 'cognito'
+          ? undefined
+          : getOrganizerToken(req.headers, bearerFallbackToken);
+      const participantToken =
+        authMode === 'cognito'
+          ? undefined
+          : getParticipantToken(req.headers, bearerFallbackToken);
+
       if (method === 'GET' && path === '/api/benchmarks/latest') {
         if (!publicBenchmarksEnabled) {
           throw new AppError(403, 'BENCHMARK_DISABLED', 'Public benchmark endpoint is disabled.');
@@ -244,7 +315,9 @@ export function createApiHandler(options: ApiHandlerOptions) {
         }
         if (adminTokenHash) {
           const providedAdmin = getHeader(req.headers, 'x-admin-token');
-          if (!providedAdmin || !verifyToken(providedAdmin, adminTokenHash)) {
+          const hasAdminToken = Boolean(providedAdmin && verifyToken(providedAdmin, adminTokenHash));
+          const hasAdminClaim = Boolean(verifiedIdentity?.roles.includes('admin'));
+          if (!hasAdminToken && !hasAdminClaim) {
             throw new AppError(
               403,
               'FORBIDDEN',
@@ -326,6 +399,13 @@ export function createApiHandler(options: ApiHandlerOptions) {
       }
 
       if (method === 'POST' && path === '/api/exchanges') {
+        if (authMode === 'cognito' && !verifiedIdentity) {
+          throw new AppError(
+            401,
+            'UNAUTHORIZED',
+            'Cognito JWT bearer token is required to create an exchange.'
+          );
+        }
         const payload = requireObjectBody(req.body);
         if (typeof payload.name !== 'string') {
           throw new AppError(400, 'INVALID_INPUT', 'name must be a string.');
@@ -335,7 +415,8 @@ export function createApiHandler(options: ApiHandlerOptions) {
         }
         const result = await service.createExchange({
           name: payload.name,
-          details: payload.details ?? ''
+          details: payload.details ?? '',
+          organizerIdentity: verifiedIdentity
         });
         return finish(201, { data: result, requestId });
       }
@@ -343,7 +424,11 @@ export function createApiHandler(options: ApiHandlerOptions) {
       const exchangeMatch = /^\/api\/exchanges\/([^/]+)$/.exec(path);
       if (exchangeMatch && method === 'GET') {
         const exchangeId = validateRouteId(exchangeMatch[1], 'exchangeId');
-        const exchange = await service.getExchange(exchangeId, getOrganizerToken(req.headers));
+        const exchange = await service.getExchange(
+          exchangeId,
+          organizerToken,
+          verifiedIdentity
+        );
         return finish(200, { data: { exchange }, requestId });
       }
 
@@ -354,10 +439,19 @@ export function createApiHandler(options: ApiHandlerOptions) {
         if (typeof payload.name !== 'string') {
           throw new AppError(400, 'INVALID_INPUT', 'Participant name must be a string.');
         }
+        if (payload.cognitoSubject !== undefined && typeof payload.cognitoSubject !== 'string') {
+          throw new AppError(400, 'INVALID_INPUT', 'cognitoSubject must be a string.');
+        }
         const result = await service.addParticipant(
           exchangeId,
-          getOrganizerToken(req.headers),
-          { name: payload.name }
+          organizerToken,
+          {
+            name: payload.name,
+            ...(typeof payload.cognitoSubject === 'string'
+              ? { cognitoSubject: payload.cognitoSubject }
+              : {})
+          },
+          verifiedIdentity
         );
         return finish(201, { data: result, requestId });
       }
@@ -368,8 +462,9 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const participantId = validateRouteId(participantDetailMatch[2], 'participantId');
         const exchange = await service.removeParticipant(
           exchangeId,
-          getOrganizerToken(req.headers),
-          participantId
+          organizerToken,
+          participantId,
+          verifiedIdentity
         );
         return finish(200, { data: { exchange }, requestId });
       }
@@ -381,8 +476,9 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const participantId = validateRouteId(rotateParticipantMatch[2], 'participantId');
         const result = await service.rotateParticipantToken(
           exchangeId,
-          getOrganizerToken(req.headers),
-          participantId
+          organizerToken,
+          participantId,
+          verifiedIdentity
         );
         return finish(200, { data: result, requestId });
       }
@@ -394,8 +490,9 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const participantId = validateRouteId(revokeParticipantMatch[2], 'participantId');
         const exchange = await service.revokeParticipantToken(
           exchangeId,
-          getOrganizerToken(req.headers),
-          participantId
+          organizerToken,
+          participantId,
+          verifiedIdentity
         );
         return finish(200, { data: { exchange }, requestId });
       }
@@ -405,7 +502,8 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const exchangeId = validateRouteId(rotateOrganizerMatch[1], 'exchangeId');
         const result = await service.rotateOrganizerToken(
           exchangeId,
-          getOrganizerToken(req.headers)
+          organizerToken,
+          verifiedIdentity
         );
         return finish(200, { data: result, requestId });
       }
@@ -425,8 +523,8 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const input = { giverId, recipientId, mutual: payload.mutual === true };
         const exchange =
           method === 'POST'
-            ? await service.addExclusion(exchangeId, getOrganizerToken(req.headers), input)
-            : await service.removeExclusion(exchangeId, getOrganizerToken(req.headers), input);
+            ? await service.addExclusion(exchangeId, organizerToken, input, verifiedIdentity)
+            : await service.removeExclusion(exchangeId, organizerToken, input, verifiedIdentity);
         return finish(200, { data: { exchange }, requestId });
       }
 
@@ -440,8 +538,9 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const samples = payload.samples === undefined ? 200 : payload.samples;
         const exchange = await service.generateDraw(
           exchangeId,
-          getOrganizerToken(req.headers),
-          { samples }
+          organizerToken,
+          { samples },
+          verifiedIdentity
         );
         return finish(200, { data: { exchange }, requestId });
       }
@@ -449,14 +548,22 @@ export function createApiHandler(options: ApiHandlerOptions) {
       const activateMatch = /^\/api\/exchanges\/([^/]+)\/activate$/.exec(path);
       if (activateMatch && method === 'POST') {
         const exchangeId = validateRouteId(activateMatch[1], 'exchangeId');
-        const exchange = await service.activateExchange(exchangeId, getOrganizerToken(req.headers));
+        const exchange = await service.activateExchange(
+          exchangeId,
+          organizerToken,
+          verifiedIdentity
+        );
         return finish(200, { data: { exchange }, requestId });
       }
 
       const completeMatch = /^\/api\/exchanges\/([^/]+)\/complete$/.exec(path);
       if (completeMatch && method === 'POST') {
         const exchangeId = validateRouteId(completeMatch[1], 'exchangeId');
-        const exchange = await service.completeExchange(exchangeId, getOrganizerToken(req.headers));
+        const exchange = await service.completeExchange(
+          exchangeId,
+          organizerToken,
+          verifiedIdentity
+        );
         return finish(200, { data: { exchange }, requestId });
       }
 
@@ -465,7 +572,8 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const exchangeId = validateRouteId(recoverMatch[1], 'exchangeId');
         const exchange = await service.recoverFromRepairFailure(
           exchangeId,
-          getOrganizerToken(req.headers)
+          organizerToken,
+          verifiedIdentity
         );
         return finish(200, { data: { exchange }, requestId });
       }
@@ -480,8 +588,9 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const participantId = validateRouteId(payload.participantId, 'participantId');
         const result = await service.processDropout(
           exchangeId,
-          getOrganizerToken(req.headers),
-          { participantId }
+          organizerToken,
+          { participantId },
+          verifiedIdentity
         );
         return finish(200, { data: result, requestId });
       }
@@ -491,7 +600,8 @@ export function createApiHandler(options: ApiHandlerOptions) {
         const exchangeId = validateRouteId(assignmentMatch[1], 'exchangeId');
         const assignment = await service.getParticipantAssignment(
           exchangeId,
-          getParticipantToken(req.headers)
+          participantToken,
+          verifiedIdentity
         );
         return finish(200, { data: { assignment }, requestId });
       }
@@ -505,8 +615,9 @@ export function createApiHandler(options: ApiHandlerOptions) {
         }
         const assignment = await service.setGiftLock(
           exchangeId,
-          getParticipantToken(req.headers),
-          payload.locked
+          participantToken,
+          payload.locked,
+          verifiedIdentity
         );
         return finish(200, { data: { assignment }, requestId });
       }

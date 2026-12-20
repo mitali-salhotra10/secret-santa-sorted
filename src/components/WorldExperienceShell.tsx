@@ -22,12 +22,12 @@ const STORY_DEMO_PARTICIPANTS: PublicParticipantView[] = [
   { id: 'demo-elena', name: 'Elena', status: 'active', giftLocked: false, giftLockedAt: null }
 ];
 
-const STORY_CHAPTERS: Array<{ mode: VillageSceneMode; act: string; label: string }> = [
-  { mode: 'village', act: 'Scene 02 · The Village', label: 'The Village' },
-  { mode: 'exchange', act: 'Scene 03 · Gift Exchange', label: 'Deliveries' },
-  { mode: 'dropout', act: 'Scene 04 · The Dropout', label: 'Dropout' },
-  { mode: 'repair', act: 'Scene 05 · The Repair', label: 'Ho Ho, Fixed!' },
-  { mode: 'complete', act: 'Scene 06 · Saved', label: 'Christmas Saved' }
+const STORY_CHAPTERS: Array<{ mode: VillageSceneMode; numeral: string; label: string }> = [
+  { mode: 'village', numeral: 'I', label: 'The Village' },
+  { mode: 'exchange', numeral: 'II', label: 'Deliveries' },
+  { mode: 'dropout', numeral: 'III', label: 'Dropout' },
+  { mode: 'repair', numeral: 'IV', label: 'Ho Ho, Fixed!' },
+  { mode: 'complete', numeral: 'V', label: 'Christmas Saved' }
 ];
 
 function sceneModeFromExchange(exchange: ExchangeView | null): VillageSceneMode {
@@ -59,29 +59,29 @@ function narrativeForMode(
   switch (mode) {
     case 'village':
       return {
-        kicker: 'Scene 02 · The Village',
+        kicker: 'Chapter I · The Royal Village',
         heading: isLive ? exchange!.name : 'Christmas Village',
         copy: isLive
-          ? 'Every friend receives a glowing snow-dusted cottage. Build your roster in Host Studio.'
-          : 'Explore how repair-ready circles keep already-bought gifts safe when holiday plans change.'
+          ? 'Every friend receives an illuminated cottage around the winter plaza. Manage your guest ledger in Host Atelier.'
+          : 'Explore how repair-ready circles keep already-bought gifts safe when December plans change.'
       };
     case 'exchange':
       return {
-        kicker: 'Scene 03 · Gift Exchange',
+        kicker: 'Chapter II · Secret Deliveries',
         heading: isLive ? 'Gifts in Motion' : 'Secret Deliveries',
         copy: isLive
-          ? 'Matches remain encrypted on the server. Each guest opens only their own gift box.'
-          : 'Our smart draw balances the circle so a future dropout disrupts the fewest possible friends.'
+          ? 'Matches remain sealed on the server. Each guest opens only their own private gift chamber.'
+          : 'Our smart draw balances the circle so any single dropout disrupts the fewest possible friends.'
       };
     case 'dropout':
       return {
-        kicker: 'Scene 04 · The Dropout',
+        kicker: 'Chapter III · The Dropout',
         heading: 'One elf just left the workshop.',
-        copy: 'The departed cottage goes dark and its handover breaks, while locked gifts stay untouchable.'
+        copy: 'The departed cottage cools to winter blue and pauses its handover, while locked presents stay untouched.'
       };
     case 'repair':
       return {
-        kicker: 'Scene 05 · Minimal Repair',
+        kicker: 'Chapter IV · Minimal Repair',
         heading: 'HO HO, FIXED!',
         copy: repairOutcome
           ? `One friend dropped out. Christmas isn't cancelled — Santa re-routed ${repairOutcome.changedGiversCount} giver(s) (${repairOutcome.changedGiverNames.join(', ') || 'minimally'}).`
@@ -89,15 +89,15 @@ function narrativeForMode(
       };
     case 'failed':
       return {
-        kicker: 'Scene 05 · Repair Blocked',
+        kicker: 'Chapter IV · Repair Blocked',
         heading: 'Automatic detour blocked.',
-        copy: 'Locked gifts were preserved untouched. Open Host Studio to reset and re-draw cleanly.'
+        copy: 'Bought gifts were preserved untouched. Open Host Atelier to reset and draw a fresh circle cleanly.'
       };
     case 'complete':
       return {
-        kicker: 'Scene 06 · Christmas Saved',
+        kicker: 'Chapter V · Finale',
         heading: 'Christmas is back on track.',
-        copy: 'Every gift reaches its doorstep beneath winter lanterns and falling snow.'
+        copy: 'Every parcel reaches its doorstep beneath golden lanterns and winter snowfall.'
       };
   }
 }
@@ -163,7 +163,7 @@ export function WorldExperienceShell({
   const copy = narrativeForMode(effectiveMode, exchange, repairOutcome);
 
   const fallbackVillage = (
-    <div className="story-fallback-village" role="region" aria-label="Christmas Village overview">
+    <div className="story-fallback-village" role="region" aria-label="Royal Christmas Village overview">
       <div className="story-fallback-houses">
         {displayParticipants.map(p => {
           const isOut = p.status === 'dropped_out';
@@ -192,7 +192,7 @@ export function WorldExperienceShell({
               </span>
               <strong>{p.name}</strong>
               <span className="mono-label">
-                {isOut ? 'Out' : p.giftLocked ? 'Gift Bought' : isChanged ? 'Rerouted' : 'Active'}
+                {isOut ? 'Out' : p.giftLocked ? 'Bought' : isChanged ? 'Rerouted' : 'Active'}
               </span>
             </button>
           );
@@ -207,15 +207,14 @@ export function WorldExperienceShell({
       className={`story-world-stage mode-${effectiveMode}`}
       aria-labelledby="village-stage-heading"
     >
-      {/* Full-Viewport Interactive 3D Village Canvas */}
       <div className="story-world-canvas-wrap">
         {isWorldActive ? (
           <CinematicCanvasStage
             className="story-village-canvas"
-            cameraPosition={tier === 'mobile' ? [0, 8.6, 15.2] : [0, 7.2, 12.8]}
+            cameraPosition={tier === 'mobile' ? [0, 9.2, 16.2] : [0, 8.0, 14.2]}
             fov={tier === 'mobile' ? 48 : 40}
             fallback={fallbackVillage}
-            ariaLabel="Interactive 3D Christmas Village"
+            ariaLabel="Interactive 3D Royal Christmas Village"
           >
             <ChristmasVillage3D
               participants={displayParticipants}
@@ -233,7 +232,6 @@ export function WorldExperienceShell({
         )}
       </div>
 
-      {/* Floating Open Editorial HUD (No Boxy Chrome Walls) */}
       <div className="story-world-overlay">
         <motion.header
           key={`${effectiveMode}-${copy.heading}`}
@@ -263,51 +261,54 @@ export function WorldExperienceShell({
                   }`}
                   onClick={() => setDemoMode(ch.mode)}
                 >
-                  {ch.label}
+                  <span className="chapter-num">{ch.numeral}</span>
+                  <span>{ch.label}</span>
                 </button>
               ))}
             </div>
           )}
 
           <div className="story-dock-meta">
-            {selectedParticipant && (
-              <div className="story-focus-chip">
-                <Home size={14} aria-hidden="true" />
-                <span>{selectedParticipant.name}</span>
-                <span className="story-chip-tag">
-                  {selectedParticipant.status === 'dropped_out'
-                    ? 'Left'
-                    : selectedParticipant.giftLocked
-                    ? 'Bought'
-                    : 'Active'}
-                </span>
-              </div>
-            )}
+            <div className="story-dock-status-group">
+              {selectedParticipant && (
+                <div className="story-focus-chip">
+                  <Home size={14} aria-hidden="true" />
+                  <strong>{selectedParticipant.name}</strong>
+                  <span className="story-chip-tag">
+                    {selectedParticipant.status === 'dropped_out'
+                      ? 'Left'
+                      : selectedParticipant.giftLocked
+                      ? 'Bought'
+                      : 'Active'}
+                  </span>
+                </div>
+              )}
 
-            {displayParticipants.length > 12 && (
-              <div className="story-focus-chip mono-label">
-                12 of {displayParticipants.length} in 3D
-              </div>
-            )}
+              {displayParticipants.length > 12 && (
+                <div className="story-focus-chip mono-label">
+                  12 of {displayParticipants.length} in 3D
+                </div>
+              )}
+            </div>
 
             <div className="story-dock-actions">
               {onOpenGiftBox && (
                 <button
                   type="button"
-                  className="btn-story-secondary compact"
+                  className="btn-royal-evergreen-outline compact"
                   onClick={onOpenGiftBox}
                 >
                   <Gift size={14} aria-hidden="true" />
-                  <span>My Gift Box</span>
+                  <span>Gift Chamber</span>
                 </button>
               )}
               {onOpenHost && (
                 <button
                   type="button"
-                  className="btn-story-primary compact"
+                  className="btn-royal-primary compact"
                   onClick={onOpenHost}
                 >
-                  <span>{isLive ? 'Open Host Studio' : 'Host a Swap'}</span>
+                  <span>{isLive ? 'Open Host Atelier' : 'Host an Exchange'}</span>
                   <ArrowRight size={14} aria-hidden="true" />
                 </button>
               )}

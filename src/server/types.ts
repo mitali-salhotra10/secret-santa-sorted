@@ -28,6 +28,7 @@ export interface StoredParticipant {
   giftLocked: boolean;
   giftLockedAt: string | null;
   tokenHash: string | null;
+  cognitoSubject?: string | null;
 }
 
 export interface ExclusionRule {
@@ -82,6 +83,7 @@ export interface StoredExchange {
   details: string;
   status: ExchangeStatus;
   organizerTokenHash: string;
+  organizerSubject?: string | null;
   participants: StoredParticipant[];
   exclusions: ExclusionRule[];
   assignments: Assignment | null;
