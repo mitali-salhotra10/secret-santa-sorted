@@ -3,6 +3,7 @@ import { generateRepairReadyDraw, hasValidMatching } from '../engine/draw.ts';
 import { repairDropout, validateAssignment } from '../engine/repair.ts';
 import type { AllowedEdge } from '../engine/types.ts';
 import { AppError, ConcurrencyError } from './errors.ts';
+import type { VerifiedJwtIdentity } from './auth/cognitoJwt.ts';
 import { generateAccessToken, hashToken, verifyToken } from './security.ts';
 import type { ExchangeStore } from './store.ts';
 import {
@@ -125,29 +126,80 @@ export class ExchangeService {
     return exchange;
   }
 
-  private requireOrganizer(exchange: StoredExchange, organizerToken: string | undefined): void {
-    if (!organizerToken || !organizerToken.trim()) {
-      throw new AppError(401, 'UNAUTHORIZED', 'Organizer token is required.');
-    }
-    if (!verifyToken(organizerToken, exchange.organizerTokenHash)) {
+  private requireOrganizer(
+    exchange: StoredExchange,
+    organizerToken: string | undefined,
+    identity?: VerifiedJwtIdentity
+  ): void {
+    const hasLegacyToken = Boolean(organizerToken && organizerToken.trim());
+    if (hasLegacyToken && !verifyToken(organizerToken, exchange.organizerTokenHash)) {
       throw new AppError(403, 'FORBIDDEN', 'Invalid organizer token.');
     }
+
+    if (identity) {
+      if (!identity.roles.includes('organizer') && !identity.roles.includes('admin')) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Authenticated user does not hold organizer permissions.'
+        );
+      }
+      if (!exchange.organizerSubject || exchange.organizerSubject !== identity.sub) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Authenticated identity is not the organizer for this exchange.'
+        );
+      }
+      return;
+    }
+
+    if (hasLegacyToken) {
+      return;
+    }
+
+    throw new AppError(401, 'UNAUTHORIZED', 'Organizer token is required.');
   }
 
   private findParticipantByToken(
     exchange: StoredExchange,
-    participantToken: string | undefined
+    participantToken: string | undefined,
+    identity?: VerifiedJwtIdentity
   ): StoredParticipant {
-    if (!participantToken || !participantToken.trim()) {
-      throw new AppError(401, 'UNAUTHORIZED', 'Participant token is required.');
+    const hasLegacyToken = Boolean(participantToken && participantToken.trim());
+    let tokenMatchedParticipant: StoredParticipant | undefined;
+
+    if (hasLegacyToken) {
+      tokenMatchedParticipant = exchange.participants.find(
+        p => p.tokenHash !== null && verifyToken(participantToken, p.tokenHash)
+      );
+      if (!tokenMatchedParticipant) {
+        throw new AppError(403, 'FORBIDDEN', 'Invalid or revoked participant access token.');
+      }
     }
-    const found = exchange.participants.find(
-      p => p.tokenHash !== null && verifyToken(participantToken, p.tokenHash)
-    );
-    if (!found) {
-      throw new AppError(403, 'FORBIDDEN', 'Invalid or revoked participant access token.');
+
+    if (identity) {
+      const identityMatchedParticipant = exchange.participants.find(
+        p => p.tokenHash !== null && Boolean(p.cognitoSubject) && p.cognitoSubject === identity.sub
+      );
+      if (!identityMatchedParticipant) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Authenticated identity is not a permitted participant in this exchange.'
+        );
+      }
+      if (tokenMatchedParticipant && tokenMatchedParticipant.id !== identityMatchedParticipant.id) {
+        throw new AppError(403, 'FORBIDDEN', 'Conflicting participant credentials.');
+      }
+      return identityMatchedParticipant;
     }
-    return found;
+
+    if (tokenMatchedParticipant) {
+      return tokenMatchedParticipant;
+    }
+
+    throw new AppError(401, 'UNAUTHORIZED', 'Participant token is required.');
   }
 
   private syncPreDrawStatus(exchange: StoredExchange): void {
@@ -164,17 +216,33 @@ export class ExchangeService {
 
   async getExchange(
     exchangeId: string,
-    organizerToken: string | undefined
+    organizerToken: string | undefined,
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
     return toExchangeView(exchange);
   }
 
-  async createExchange(input: { name: string; details?: string }): Promise<{
+  async createExchange(input: {
+    name: string;
+    details?: string;
+    organizerIdentity?: VerifiedJwtIdentity;
+  }): Promise<{
     exchange: ExchangeView;
     organizerToken: string;
   }> {
+    if (
+      input.organizerIdentity &&
+      !input.organizerIdentity.roles.includes('organizer') &&
+      !input.organizerIdentity.roles.includes('admin')
+    ) {
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        'Authenticated user does not hold organizer permissions.'
+      );
+    }
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     const details = typeof input.details === 'string' ? input.details.trim() : '';
     if (name.length < 1 || name.length > EXCHANGE_LIMITS.MAX_EXCHANGE_NAME) {
@@ -201,6 +269,7 @@ export class ExchangeService {
       details,
       status: 'draft',
       organizerTokenHash: hashToken(organizerToken),
+      ...(input.organizerIdentity ? { organizerSubject: input.organizerIdentity.sub } : {}),
       participants: [],
       exclusions: [],
       assignments: null,
@@ -217,14 +286,15 @@ export class ExchangeService {
   async addParticipant(
     exchangeId: string,
     organizerToken: string | undefined,
-    input: { name: string }
+    input: { name: string; cognitoSubject?: string },
+    identity?: VerifiedJwtIdentity
   ): Promise<{
     exchange: ExchangeView;
     participant: PublicParticipantView;
     participantToken: string;
   }> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (!PRE_DRAW_STATUSES.has(exchange.status)) {
       throw new AppError(
@@ -256,6 +326,24 @@ export class ExchangeService {
       throw new AppError(409, 'DUPLICATE_PARTICIPANT', `Participant "${name}" already exists.`);
     }
 
+    const cognitoSubject =
+      typeof input.cognitoSubject === 'string' && input.cognitoSubject.trim()
+        ? input.cognitoSubject.trim()
+        : undefined;
+    if (cognitoSubject && cognitoSubject.length > 128) {
+      throw new AppError(400, 'INVALID_INPUT', 'cognitoSubject must be 128 characters or less.');
+    }
+    if (
+      cognitoSubject &&
+      exchange.participants.some(p => p.cognitoSubject === cognitoSubject)
+    ) {
+      throw new AppError(
+        409,
+        'DUPLICATE_PARTICIPANT',
+        'A participant with that Cognito identity already exists in this exchange.'
+      );
+    }
+
     const participantToken = generateAccessToken();
     const participant: StoredParticipant = {
       id: `p_${randomBytes(6).toString('hex')}`,
@@ -263,7 +351,8 @@ export class ExchangeService {
       status: 'active',
       giftLocked: false,
       giftLockedAt: null,
-      tokenHash: hashToken(participantToken)
+      tokenHash: hashToken(participantToken),
+      ...(cognitoSubject ? { cognitoSubject } : {})
     };
 
     exchange.participants.push(participant);
@@ -283,10 +372,11 @@ export class ExchangeService {
   async removeParticipant(
     exchangeId: string,
     organizerToken: string | undefined,
-    participantId: string
+    participantId: string,
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (!PRE_DRAW_STATUSES.has(exchange.status)) {
       throw new AppError(
@@ -317,10 +407,11 @@ export class ExchangeService {
   async addExclusion(
     exchangeId: string,
     organizerToken: string | undefined,
-    input: { giverId: string; recipientId: string; mutual?: boolean }
+    input: { giverId: string; recipientId: string; mutual?: boolean },
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (!PRE_DRAW_STATUSES.has(exchange.status)) {
       throw new AppError(
@@ -378,10 +469,11 @@ export class ExchangeService {
   async removeExclusion(
     exchangeId: string,
     organizerToken: string | undefined,
-    input: { giverId: string; recipientId: string; mutual?: boolean }
+    input: { giverId: string; recipientId: string; mutual?: boolean },
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (!PRE_DRAW_STATUSES.has(exchange.status)) {
       throw new AppError(
@@ -411,10 +503,11 @@ export class ExchangeService {
   async generateDraw(
     exchangeId: string,
     organizerToken: string | undefined,
-    input: { samples?: number } = {}
+    input: { samples?: number } = {},
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (exchange.status !== 'ready_for_draw') {
       throw new AppError(
@@ -482,10 +575,11 @@ export class ExchangeService {
 
   async activateExchange(
     exchangeId: string,
-    organizerToken: string | undefined
+    organizerToken: string | undefined,
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (exchange.status !== 'draw_generated' && exchange.status !== 'repair_completed') {
       throw new AppError(
@@ -503,10 +597,11 @@ export class ExchangeService {
 
   async completeExchange(
     exchangeId: string,
-    organizerToken: string | undefined
+    organizerToken: string | undefined,
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (!LIVE_EXCHANGE_STATUSES.has(exchange.status)) {
       throw new AppError(
@@ -524,10 +619,11 @@ export class ExchangeService {
 
   async recoverFromRepairFailure(
     exchangeId: string,
-    organizerToken: string | undefined
+    organizerToken: string | undefined,
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (exchange.status !== 'repair_failed') {
       throw new AppError(
@@ -553,12 +649,18 @@ export class ExchangeService {
     return toExchangeView(exchange);
   }
 
+  /**
+   * Rotates only the symmetric organizer access token (`organizerTokenHash`), revoking the prior
+   * symmetric key while intentionally preserving `exchange.organizerSubject` so a legitimate
+   * Cognito exchange owner retains ownership and cannot silently transfer it.
+   */
   async rotateOrganizerToken(
     exchangeId: string,
-    organizerToken: string | undefined
+    organizerToken: string | undefined,
+    identity?: VerifiedJwtIdentity
   ): Promise<{ exchangeId: string; organizerToken: string }> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     const nextToken = generateAccessToken();
     exchange.organizerTokenHash = hashToken(nextToken);
@@ -574,10 +676,11 @@ export class ExchangeService {
   async rotateParticipantToken(
     exchangeId: string,
     organizerToken: string | undefined,
-    participantId: string
+    participantId: string,
+    identity?: VerifiedJwtIdentity
   ): Promise<{ participantId: string; participantToken: string }> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     const participant = exchange.participants.find(p => p.id === participantId);
     if (!participant) {
@@ -599,10 +702,11 @@ export class ExchangeService {
   async revokeParticipantToken(
     exchangeId: string,
     organizerToken: string | undefined,
-    participantId: string
+    participantId: string,
+    identity?: VerifiedJwtIdentity
   ): Promise<ExchangeView> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     const participant = exchange.participants.find(p => p.id === participantId);
     if (!participant) {
@@ -622,10 +726,11 @@ export class ExchangeService {
 
   async getParticipantAssignment(
     exchangeId: string,
-    participantToken: string | undefined
+    participantToken: string | undefined,
+    identity?: VerifiedJwtIdentity
   ): Promise<ParticipantAssignmentView> {
     const exchange = await this.requireExchange(exchangeId);
-    const participant = this.findParticipantByToken(exchange, participantToken);
+    const participant = this.findParticipantByToken(exchange, participantToken, identity);
 
     let recipient: { id: string; name: string } | null = null;
     if (
@@ -656,13 +761,14 @@ export class ExchangeService {
   async setGiftLock(
     exchangeId: string,
     participantToken: string | undefined,
-    locked: boolean
+    locked: boolean,
+    identity?: VerifiedJwtIdentity
   ): Promise<ParticipantAssignmentView> {
     let lastConflict: ConcurrencyError | null = null;
 
     for (let attempt = 0; attempt <= MAX_CONFLICT_RETRIES; attempt++) {
       const exchange = await this.requireExchange(exchangeId);
-      const participant = this.findParticipantByToken(exchange, participantToken);
+      const participant = this.findParticipantByToken(exchange, participantToken, identity);
 
       if (!LIVE_EXCHANGE_STATUSES.has(exchange.status)) {
         throw new AppError(
@@ -680,7 +786,7 @@ export class ExchangeService {
       }
 
       if (participant.giftLocked === locked) {
-        return this.getParticipantAssignment(exchangeId, participantToken);
+        return this.getParticipantAssignment(exchangeId, participantToken, identity);
       }
 
       participant.giftLocked = locked;
@@ -694,7 +800,7 @@ export class ExchangeService {
 
       try {
         await this.commitUpdate(exchange);
-        return this.getParticipantAssignment(exchangeId, participantToken);
+        return this.getParticipantAssignment(exchangeId, participantToken, identity);
       } catch (err) {
         if (err instanceof ConcurrencyError) {
           lastConflict = err;
@@ -710,10 +816,11 @@ export class ExchangeService {
   async processDropout(
     exchangeId: string,
     organizerToken: string | undefined,
-    input: { participantId: string }
+    input: { participantId: string },
+    identity?: VerifiedJwtIdentity
   ): Promise<{ exchange: ExchangeView; repairOutcome: RepairOutcomeView }> {
     const exchange = await this.requireExchange(exchangeId);
-    this.requireOrganizer(exchange, organizerToken);
+    this.requireOrganizer(exchange, organizerToken, identity);
 
     if (!LIVE_EXCHANGE_STATUSES.has(exchange.status) || !exchange.assignments) {
       throw new AppError(

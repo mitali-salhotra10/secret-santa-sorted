@@ -93,51 +93,6 @@ export interface RepairOutcomeView {
   reason?: string;
 }
 
-export interface DetailedBenchmarkMetrics {
-  trials: number;
-  successfulRepairs: number;
-  oneChangeRepairs: number;
-  failedRepairs: number;
-  averageChanges: number;
-  worstCaseChanges: number;
-  changeDistribution: Record<number, number>;
-  averageBlockedHandovers: number;
-}
-
-export interface BenchmarkComparisonReport {
-  config: {
-    trials: number;
-    participantCount: number;
-    repairReadySamples: number;
-    lockedFraction: number;
-    mutualExclusionPairs: number;
-    exclusionEdgeCount: number;
-  };
-  environment: {
-    nodeVersion: string;
-    platform: string;
-    arch: string;
-    generatedAt: string;
-  };
-  durationMs: number;
-  ordinary: DetailedBenchmarkMetrics;
-  repairReady: DetailedBenchmarkMetrics;
-  illustrativeExample: {
-    isIllustrative: true;
-    label: string;
-    participants: string[];
-    dropout: string;
-    conventionalDraw: Record<string, string>;
-    conventionalOutcome: string;
-    repairReadyDraw: Record<string, string>;
-    repairReadyOutcome: string;
-  };
-  notes: {
-    heuristicDisclosure: string;
-    privacyTradeOff: string;
-  };
-}
-
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
 
 interface ApiEnvelope<T> {
@@ -310,23 +265,5 @@ export const apiClient = {
         headers: { 'X-Participant-Token': participantToken },
         body: JSON.stringify({ locked })
       }
-    ),
-  getLatestBenchmark: () =>
-    request<{
-      source: string;
-      report: BenchmarkComparisonReport;
-      liveBenchmarksEnabled?: boolean;
-      liveBenchmarkRequiresAdmin?: boolean;
-    }>('/api/benchmarks/latest'),
-  runBenchmark: (config: {
-    trials: number;
-    participantCount: number;
-    repairReadySamples: number;
-    lockedFraction: number;
-    mutualExclusionPairs: number;
-  }) =>
-    request<{ source: string; report: BenchmarkComparisonReport }>('/api/benchmarks/run', {
-      method: 'POST',
-      body: JSON.stringify(config)
-    })
+    )
 };

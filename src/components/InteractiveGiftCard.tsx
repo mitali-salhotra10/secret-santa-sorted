@@ -20,29 +20,33 @@ export function InteractiveGiftCard({
   const { reducedMotion, tier } = useMotionCapabilities();
 
   const spotlightColor = droppedOut
-    ? 'rgba(126, 212, 255, 0.12)'
+    ? 'rgba(120, 155, 184, 0.14)'
     : locked
-    ? 'rgba(240, 196, 107, 0.28)'
-    : 'rgba(126, 212, 255, 0.24)';
+    ? 'rgba(22, 75, 59, 0.12)'
+    : 'rgba(198, 161, 91, 0.16)';
+
+  const stateClass = droppedOut
+    ? 'is-dropped-out'
+    : locked
+    ? 'is-gift-locked'
+    : selected
+    ? 'is-selected'
+    : '';
+
+  if (reducedMotion || tier === 'mobile') {
+    return (
+      <div className={`royal-ledger-card ${stateClass} ${className}`}>
+        {children}
+      </div>
+    );
+  }
 
   return (
     <SpotlightCard
+      className={`royal-ledger-card ${stateClass} ${className}`}
       spotlightColor={spotlightColor}
-      borderGlow={selected ? 0.55 : 0.22}
-      intensity={reducedMotion ? 0 : 0.75}
-      className={[
-        'world-villager-card',
-        selected ? 'is-selected' : '',
-        locked ? 'is-locked' : '',
-        droppedOut ? 'is-dropped-out' : '',
-        tier === 'mobile' ? 'is-touch' : 'is-pointer',
-        reducedMotion ? 'is-static' : '',
-        className
-      ]
-        .filter(Boolean)
-        .join(' ')}
     >
-      <div className="villager-card-body">{children}</div>
+      {children}
     </SpotlightCard>
   );
 }

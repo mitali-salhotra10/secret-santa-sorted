@@ -18,6 +18,19 @@ Parameters:
     NoEcho: true
     Default: ''
     Description: Optional admin token required only if EnableLiveBenchmarks is true.
+  AuthMode:
+    Type: String
+    AllowedValues: ['token', 'hybrid', 'cognito']
+    Default: 'token'
+    Description: Authentication mode (token for built-in bearer keys, hybrid, or strict cognito).
+  CognitoUserPoolId:
+    Type: String
+    Default: ''
+    Description: Optional Amazon Cognito User Pool ID for JWT verification in hybrid or cognito mode.
+  CognitoClientId:
+    Type: String
+    Default: ''
+    Description: Optional Amazon Cognito App Client ID (audience) for JWT verification.
 
 Globals:
   Function:
@@ -74,6 +87,9 @@ Resources:
           ALLOWED_ORIGIN: !Ref AllowedOrigin
           ENABLE_LIVE_BENCHMARKS: !Ref EnableLiveBenchmarks
           ADMIN_API_TOKEN: !Ref AdminApiToken
+          AUTH_MODE: !Ref AuthMode
+          COGNITO_USER_POOL_ID: !Ref CognitoUserPoolId
+          COGNITO_CLIENT_ID: !Ref CognitoClientId
       Policies:
         - Version: '2012-10-17'
           Statement:

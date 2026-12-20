@@ -69,8 +69,8 @@ export function Snowfall() {
         ctx.beginPath();
         ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
         ctx.fillStyle = f.gold
-          ? `rgba(240, 196, 107, ${f.alpha})`
-          : `rgba(248, 251, 255, ${f.alpha})`;
+          ? `rgba(198, 161, 91, ${f.alpha})`
+          : `rgba(250, 248, 241, ${f.alpha})`;
         ctx.fill();
       }
       raf = requestAnimationFrame(tick);

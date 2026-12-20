@@ -1,12 +1,12 @@
 import {
   ArrowRight,
-  BarChart3,
   Check,
   ChevronDown,
   Copy,
   Eye,
   Gift,
   KeyRound,
+  Lock,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -17,9 +17,8 @@ import {
   UserPlus,
   X
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import type {
-  BenchmarkComparisonReport,
   ExchangeSummaryView,
   ExchangeView,
   ParticipantAssignmentView,
@@ -30,7 +29,7 @@ import { GiftReveal } from './GiftReveal';
 import { InteractiveGiftCard } from './InteractiveGiftCard';
 import { NameShuffle } from './NameShuffle';
 
-export type DrawerTab = 'organizer' | 'participant' | 'benchmarks';
+export type DrawerTab = 'organizer' | 'participant';
 
 interface WorldCommandDrawerProps {
   activeTab: DrawerTab;
@@ -64,6 +63,7 @@ interface WorldCommandDrawerProps {
   setNewName: (v: string) => void;
   newDetails: string;
   setNewDetails: (v: string) => void;
+  createBusy: boolean;
   onCreateExchange: (e: FormEvent) => Promise<void>;
   reopenExchangeId: string;
   setReopenExchangeId: (v: string) => void;
@@ -134,23 +134,6 @@ interface WorldCommandDrawerProps {
   lockBusy: boolean;
   onToggleLock: (locked: boolean) => Promise<void>;
   onRevealChange?: (opened: boolean) => void;
-
-  // Benchmarks
-  liveBenchmarksMode: 'unknown' | 'available' | 'disabled' | 'admin_only';
-  benchTrials: number;
-  setBenchTrials: (v: number) => void;
-  benchParticipants: number;
-  setBenchParticipants: (v: number) => void;
-  benchSamples: number;
-  setBenchSamples: (v: number) => void;
-  benchLocked: number;
-  setBenchLocked: (v: number) => void;
-  benchCouples: number;
-  setBenchCouples: (v: number) => void;
-  benchmarkLoading: boolean;
-  onRunBenchmark: (e: FormEvent) => Promise<void>;
-  benchmarkReport: BenchmarkComparisonReport | null;
-  benchmarkSource: string;
 }
 
 export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
@@ -177,6 +160,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
     setNewName,
     newDetails,
     setNewDetails,
+    createBusy,
     onCreateExchange,
     reopenExchangeId,
     setReopenExchangeId,
@@ -238,22 +222,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
     assignmentView,
     lockBusy,
     onToggleLock,
-    onRevealChange,
-    liveBenchmarksMode,
-    benchTrials,
-    setBenchTrials,
-    benchParticipants,
-    setBenchParticipants,
-    benchSamples,
-    setBenchSamples,
-    benchLocked,
-    setBenchLocked,
-    benchCouples,
-    setBenchCouples,
-    benchmarkLoading,
-    onRunBenchmark,
-    benchmarkReport,
-    benchmarkSource
+    onRevealChange
   } = props;
 
   const [expandedGuestIds, setExpandedGuestIds] = useState<Record<string, boolean>>({});
@@ -264,8 +233,8 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
   }
 
   return (
-    <main id="workspace" className="studio-container">
-      {/* Studio Section Header & Tab Strip */}
+    <main id="workspace" className={`studio-container room-${activeTab}`}>
+      {/* Architectural Hairline Room Selector */}
       <div className="studio-header-bar">
         <div className="drawer-tablist studio-tabs" role="tablist" aria-label="Workspace sections">
           <button
@@ -275,7 +244,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
             className={`drawer-tab-btn studio-tab ${activeTab === 'organizer' ? 'is-active' : ''}`}
             onClick={() => onSelectTab('organizer')}
           >
-            <Sparkles size={15} aria-hidden="true" />
+            <Sparkles size={14} aria-hidden="true" />
             <span>Host a Swap</span>
           </button>
           <button
@@ -285,18 +254,8 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
             className={`drawer-tab-btn studio-tab ${activeTab === 'participant' ? 'is-active' : ''}`}
             onClick={() => onSelectTab('participant')}
           >
-            <Gift size={15} aria-hidden="true" />
+            <Gift size={14} aria-hidden="true" />
             <span>Open My Gift Box</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'benchmarks'}
-            className={`drawer-tab-btn studio-tab ${activeTab === 'benchmarks' ? 'is-active' : ''}`}
-            onClick={() => onSelectTab('benchmarks')}
-          >
-            <BarChart3 size={15} aria-hidden="true" />
-            <span>Proof</span>
           </button>
         </div>
 
@@ -306,7 +265,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
             className="btn-editorial-outline compact"
             onClick={onOpenVillageStory}
           >
-            <Trees size={15} aria-hidden="true" />
+            <Trees size={14} aria-hidden="true" />
             <span>{exchange ? 'View in 3D Village' : 'Explore 3D Story'}</span>
           </button>
         )}
@@ -324,15 +283,27 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
       )}
 
       {/* =======================================================
-          ORGANIZER STUDIO (HOST A SWAP + SAVED SWAPS + MANAGEMENT)
+          HOST ATELIER (EVERGREEN HERO + ANTIQUE CREAM LEDGER)
           ======================================================= */}
       {activeTab === 'organizer' && (
         <div className="studio-body">
-          {exchange ? (
+          {!exchange && (
+            <header className="atelier-evergreen-hero">
+              <span className="eyebrow-gold mono-label">Organizer Atelier</span>
+              <h1 className="atelier-hero-headline">
+                Gather your circle. <em>Leave dropouts to us.</em>
+              </h1>
+              <p className="atelier-hero-copy">
+                Create a festive Secret Santa ledger below, or reopen a saved swap using your Swap ID and private Host Token.
+              </p>
+            </header>
+          )}
+
+          {exchange && (
             <div className="studio-active-stack">
               <ExchangeHUD exchange={exchange} />
 
-              {/* Single Authoritative Host Credential & Access Strip */}
+              {/* Host Vault & Credential Handoff */}
               <section className="editorial-sheet host-vault-sheet" aria-label="Host access and credentials">
                 {freshHostCredential?.exchangeId === exchange.id ? (
                   <div
@@ -352,6 +323,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                           : 'Your previous host token stopped working immediately.'}
                       </p>
                     </div>
+
                     <div className="vault-credential-grid">
                       <div className="credential-pill-row">
                         <span className="mono-label">Swap ID</span>
@@ -378,9 +350,10 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                         </button>
                       </div>
                     </div>
+
                     <button
                       type="button"
-                      className="btn-editorial-outline compact"
+                      className="btn-editorial-evergreen compact"
                       onClick={onDismissFreshHostCredential}
                     >
                       <Check size={14} aria-hidden="true" />
@@ -402,7 +375,9 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                     </div>
                     <span className={`validation-inline ${exchange.rulesValid ? 'is-valid' : 'is-pending'}`}>
                       {exchange.rulesValid
-                        ? 'Rules balanced — ready for draw'
+                        ? canEditSetup
+                          ? 'Rules balanced — ready for draw'
+                          : 'Exclusion rules valid'
                         : exchange.validationReason}
                     </span>
                   </div>
@@ -475,13 +450,13 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                 )}
               </section>
 
-              {/* Spacious 2-Column Editorial Workspace Grid */}
+              {/* Two-Column Hairline Atelier Desk */}
               <div className="organizer-editorial-grid">
-                {/* LEFT COLUMN: Guest Roster & Private Key Sharing */}
-                <section className="editorial-sheet" aria-label="Guest roster">
+                {/* LEFT FOLIO: Guest Ledger & Private Key Sharing */}
+                <section className="editorial-column ledger-column" aria-label="Guest roster">
                   <div className="section-heading-row">
                     <div>
-                      <span className="mono-label">Step 01 · Roster</span>
+                      <span className="mono-label">Folio I · Guest Ledger</span>
                       <h3>Participants ({exchange.participants.length})</h3>
                     </div>
                   </div>
@@ -505,7 +480,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
 
                   {exchange.participants.length === 0 ? (
                     <p className="editorial-empty-note">
-                      Add at least three participants to enable Secret Santa draw rules.
+                      Add at least three participants to prepare Secret Santa pairings.
                     </p>
                   ) : (
                     <div className="roster-list">
@@ -551,9 +526,9 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                                     aria-expanded={isExpanded}
                                     onClick={() => toggleGuestActions(p.id, isExpanded)}
                                   >
-                                    <KeyRound size={14} aria-hidden="true" />
+                                    <KeyRound size={13} aria-hidden="true" />
                                     <span>Manage</span>
-                                    <ChevronDown size={14} aria-hidden="true" />
+                                    <ChevronDown size={13} aria-hidden="true" />
                                   </button>
                                 )}
 
@@ -579,7 +554,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                                     }}
                                     disabled={dropoutBusy || Boolean(keyActionBusy)}
                                   >
-                                    <UserMinus size={14} aria-hidden="true" />
+                                    <UserMinus size={13} aria-hidden="true" />
                                     <span>Dropped Out</span>
                                   </button>
                                 )}
@@ -624,7 +599,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                                     <div className="issued-key-box">
                                       <div className="issued-key-header">
                                         <span className="small">
-                                          Private key for {p.name}:{' '}
+                                          Share privately with {p.name}:{' '}
                                           <code>{issuedTokens[p.id]}</code>
                                         </span>
                                       </div>
@@ -648,7 +623,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                                           }
                                         >
                                           <Eye size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} aria-hidden="true" />
-                                          Open gift box →
+                                          Open gift box (Local Preview) →
                                         </button>
                                       </div>
                                     </div>
@@ -723,11 +698,11 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                   )}
                 </section>
 
-                {/* RIGHT COLUMN: Exclusions, Smart Draw & Repair / Lifecycle */}
+                {/* RIGHT FOLIO: Smart Draw, Lifecycle & Rules */}
                 <div className="studio-side-stack">
-                  <section className="editorial-sheet" aria-label="Draw and lifecycle controls">
-                    <span className="mono-label">Step 02 · Matching &amp; Repair</span>
-                    <h3>Draw &amp; Exchange Controls</h3>
+                  <section className="editorial-column" aria-label="Draw and lifecycle controls">
+                    <span className="mono-label">Folio II · Draw &amp; Repair</span>
+                    <h3>Matching &amp; Lifecycle</h3>
 
                     <NameShuffle
                       key={exchange.id}
@@ -822,7 +797,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                           <strong>Automatic repair failed.</strong>
                         </div>
                         <p className="small editorial-muted">
-                          Reset back to pre-draw setup so you can adjust exclusions or participants and generate a fresh draw.
+                          Resetting returns to pre-draw setup and clears current assignments and gift locks so you can adjust exclusions or participants and generate a fresh draw.
                         </p>
                         {!recoverConfirming ? (
                           <button
@@ -860,8 +835,7 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                     )}
                   </section>
 
-                  {/* Restricted Pairs */}
-                  <section className="editorial-sheet" aria-label="Exclusion rules">
+                  <section className="editorial-column editorial-rule-top" aria-label="Exclusion rules">
                     <span className="mono-label">Exclusion Rules</span>
                     <h3>Restricted Pairs ({exchange.exclusions.length})</h3>
                     {canEditSetup && exchange.participants.length >= 2 && (
@@ -938,10 +912,9 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                     )}
                   </section>
 
-                  {/* Collapsible Activity Chronicle */}
-                  <details className="editorial-sheet accordion-sheet">
+                  <details className="editorial-column editorial-rule-top accordion-sheet">
                     <summary className="accordion-summary">
-                      <span className="mono-label">Exchange Log ({exchange.events.length})</span>
+                      <span className="mono-label">Exchange Chronicle ({exchange.events.length})</span>
                       <ChevronDown size={15} aria-hidden="true" />
                     </summary>
                     <ul className="clean-list" style={{ marginTop: 12 }}>
@@ -956,22 +929,12 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                 </div>
               </div>
             </div>
-          ) : (
-            <div className="studio-intro-banner">
-              <span className="mono-label">Host Workspace</span>
-              <h1 className="studio-display-title">
-                Gather your circle. <em>Leave dropouts to us.</em>
-              </h1>
-              <p className="editorial-muted">
-                Start a fresh Secret Santa exchange below, or reopen a saved swap with your Swap ID and Host Token.
-              </p>
-            </div>
           )}
 
-          {/* Create / Reopen / Saved Swaps — Clean Warm-Cream 3-Part Utility Spread */}
+          {/* Create / Reopen / Saved Swaps — Open Hairline Folio */}
           <div id="saved-swaps-section" className="studio-hub-grid">
-            <section className="editorial-sheet" aria-label="Create new village">
-              <span className="mono-label">New Exchange</span>
+            <section className="editorial-hub-col" aria-label="Create new village">
+              <span className="mono-label">01 · New Exchange</span>
               <h3>Create a Swap</h3>
               <form onSubmit={onCreateExchange} className="stack">
                 <label className="editorial-field">
@@ -991,16 +954,19 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                     placeholder="e.g. $25 max · Exchange Dec 23"
                   />
                 </label>
-                <button type="submit" className="btn-editorial-cranberry">
-                  <Plus size={16} aria-hidden="true" />
-                  <span>Create New Swap</span>
+                <button type="submit" className="btn-editorial-cranberry" disabled={createBusy}>
+                  <Plus size={15} aria-hidden="true" />
+                  <span>{createBusy ? 'Creating...' : 'Create New Swap'}</span>
                 </button>
               </form>
             </section>
 
-            <section className="editorial-sheet" aria-label="Open existing village">
-              <span className="mono-label">Returning Host</span>
+            <section className="editorial-hub-col" aria-label="Open existing village">
+              <span className="mono-label">02 · Returning Host</span>
               <h3>Open Existing Swap</h3>
+              <p className="editorial-empty-note small">
+                Reload a persisted swap after a refresh with its Swap ID and Host Token.
+              </p>
               <form onSubmit={onReopenExchange} className="stack">
                 <label className="editorial-field">
                   <span>Exchange ID</span>
@@ -1024,20 +990,20 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
                   />
                 </label>
                 <button type="submit" className="btn-editorial-evergreen" disabled={reopenBusy}>
-                  <ArrowRight size={16} aria-hidden="true" />
+                  <ArrowRight size={15} aria-hidden="true" />
                   <span>{reopenBusy ? 'Opening...' : 'Open Existing Swap'}</span>
                 </button>
               </form>
             </section>
 
-            <section className="editorial-sheet" aria-label="Saved Swaps">
-              <span className="mono-label">Session Library</span>
+            <section className="editorial-hub-col" aria-label="Saved Swaps">
+              <span className="mono-label">03 · Session Library</span>
               <h3>Saved Swaps ({exchanges.length})</h3>
-              {exchanges.length === 0 ? (
-                <p className="editorial-empty-note">
-                  Exchanges created or opened in this browser session appear here for instant switching.
-                </p>
-              ) : (
+              <p className="editorial-empty-note small">
+                Quick-switch list kept in browser memory for this tab only. Refreshing clears it — use Open Existing
+                Swap with your Swap ID and Host Token to reload any exchange.
+              </p>
+              {exchanges.length > 0 && (
                 <ul className="clean-list">
                   {exchanges.map(item => (
                     <li key={item.id} className="exchange-list-item clean-list-row">
@@ -1065,20 +1031,20 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
       )}
 
       {/* =======================================================
-          PARTICIPANT SANCTUARY (MY GIFT BOX)
+          PRIVATE GIFT CHAMBER (DEEP FESTIVE RED × ROYAL BLUE)
           ======================================================= */}
       {activeTab === 'participant' && (
         <div className="giftbox-sanctuary-wrap">
           {!assignmentView && (
-            <div className="studio-intro-banner centered">
-              <span className="mono-label">Private Participant View</span>
-              <h1 className="studio-display-title">
-                Open your <em>gift box.</em>
+            <header className="chamber-velvet-header">
+              <span className="eyebrow-gold mono-label">Private Participant Sanctuary</span>
+              <h1 className="chamber-hero-headline">
+                Unseal your <em>gift chamber.</em>
               </h1>
-              <p className="editorial-muted">
-                Enter the Swap ID and private token shared by your organizer. Matches stay strictly in memory.
+              <p className="chamber-hero-copy">
+                Enter the Swap ID and private token shared by your organizer. Your secret match lives strictly in browser memory.
               </p>
-            </div>
+            </header>
           )}
 
           {assignmentView && (
@@ -1090,201 +1056,38 @@ export function WorldCommandDrawer(props: WorldCommandDrawerProps) {
             />
           )}
 
-          <section className="editorial-sheet giftbox-lookup-sheet" aria-label="Private gift box lookup">
-            <span className="mono-label">
-              {assignmentView ? 'Switch Participant or Swap' : 'Enter Private Credentials'}
+          <section className="ivory-chamber-lookup" aria-label="Private gift box lookup">
+            <span className="mono-label lookup-kicker">
+              {assignmentView ? 'Switch Guest or Exchange' : 'Sealed Invitation'}
             </span>
-            <h3>{assignmentView ? 'Look Up Another Gift Box' : 'Find Your Secret Match'}</h3>
-            <form onSubmit={onFetchAssignment} className="stack">
-              <div className="lookup-fields-grid">
-                <label className="editorial-field">
-                  <span>Swap ID</span>
-                  <input
-                    value={lookupExchangeId}
-                    onChange={e => onChangeLookupExchangeId(e.target.value)}
-                    placeholder="Swap ID"
-                    required
-                  />
-                </label>
-                <label className="editorial-field">
-                  <span>Your Private Token</span>
-                  <input
-                    type="password"
-                    value={participantToken}
-                    onChange={e => onChangeParticipantToken(e.target.value)}
-                    placeholder="Paste your private token"
-                    autoComplete="off"
-                    required
-                  />
-                </label>
-              </div>
+            <h3>{assignmentView ? 'Open Another Gift Box' : 'Unlock Your Assignment'}</h3>
+            <form onSubmit={onFetchAssignment} className="chamber-lookup-form">
+              <label className="editorial-field">
+                <span>Swap ID</span>
+                <input
+                  value={lookupExchangeId}
+                  onChange={e => onChangeLookupExchangeId(e.target.value)}
+                  placeholder="Swap ID"
+                  autoComplete="off"
+                  required
+                />
+              </label>
+              <label className="editorial-field">
+                <span>Your Private Token</span>
+                <input
+                  type="password"
+                  value={participantToken}
+                  onChange={e => onChangeParticipantToken(e.target.value)}
+                  placeholder="Paste your private token"
+                  autoComplete="off"
+                  required
+                />
+              </label>
               <button type="submit" className="btn-editorial-cranberry" disabled={lookupBusy}>
-                <Gift size={16} aria-hidden="true" />
-                <span>{lookupBusy ? 'Opening...' : 'Find My Gift Box'}</span>
+                <Lock size={15} aria-hidden="true" />
+                <span>{lookupBusy ? 'Opening...' : 'Open My Gift Box'}</span>
               </button>
             </form>
-          </section>
-        </div>
-      )}
-
-      {/* =======================================================
-          PROOF & BENCHMARKS
-          ======================================================= */}
-      {activeTab === 'benchmarks' && (
-        <div className="studio-body">
-          <div className="studio-intro-banner">
-            <span className="mono-label">Matching Engine Evidence</span>
-            <h1 className="studio-display-title">
-              Proof that repair-ready circles <em>save gifts.</em>
-            </h1>
-            <p className="editorial-muted">
-              Monte Carlo comparison between ordinary random draws and our repair-ready candidate selection under real participant locks and exclusions.
-            </p>
-          </div>
-
-          <section className="editorial-sheet" aria-label="Smart draw proof benchmarks">
-            {liveBenchmarksMode === 'available' ? (
-              <form onSubmit={onRunBenchmark} className="bench-form-grid">
-                <label className="editorial-field">
-                  <span>Trials</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={benchTrials}
-                    onChange={e => setBenchTrials(Number(e.target.value))}
-                  />
-                </label>
-                <label className="editorial-field">
-                  <span>Participants</span>
-                  <input
-                    type="number"
-                    min={3}
-                    max={25}
-                    value={benchParticipants}
-                    onChange={e => setBenchParticipants(Number(e.target.value))}
-                  />
-                </label>
-                <label className="editorial-field">
-                  <span>Draw Samples</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={300}
-                    value={benchSamples}
-                    onChange={e => setBenchSamples(Number(e.target.value))}
-                  />
-                </label>
-                <label className="editorial-field">
-                  <span>Locked Ratio</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1}
-                    step={0.1}
-                    value={benchLocked}
-                    onChange={e => setBenchLocked(Number(e.target.value))}
-                  />
-                </label>
-                <label className="editorial-field">
-                  <span>Couples Excluded</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={10}
-                    value={benchCouples}
-                    onChange={e => setBenchCouples(Number(e.target.value))}
-                  />
-                </label>
-                <button type="submit" className="btn-editorial-evergreen" disabled={benchmarkLoading}>
-                  {benchmarkLoading ? 'Running...' : 'Run Live Comparison'}
-                </button>
-              </form>
-            ) : (
-              <div className="confirm-editorial" role="status">
-                {liveBenchmarksMode === 'unknown' ? (
-                  <span className="small editorial-muted">Checking benchmark capabilities...</span>
-                ) : liveBenchmarksMode === 'admin_only' ? (
-                  <span className="small">
-                    <strong>Live benchmark execution requires an admin API token</strong> on this deployment. Verified reference metrics remain visible below.
-                  </span>
-                ) : (
-                  <span className="small">
-                    <strong>Live benchmark execution is disabled in production</strong> to protect compute resources. Verified reference metrics remain visible below.
-                  </span>
-                )}
-              </div>
-            )}
-
-            {benchmarkReport && (
-              <div className="stack-lg" style={{ marginTop: 20 }}>
-                <div className="proof-funky-grid" aria-label="Benchmark highlights">
-                  <div className="proof-tile tile-cranberry">
-                    <span className="mono-label">Successful Repairs</span>
-                    <strong>{benchmarkReport.repairReady.successfulRepairs}</strong>
-                    <span className="tile-sub">vs {benchmarkReport.ordinary.successfulRepairs} normal</span>
-                  </div>
-                  <div className="proof-tile tile-emerald">
-                    <span className="mono-label">Fixed in 1 Change</span>
-                    <strong>{benchmarkReport.repairReady.oneChangeRepairs}</strong>
-                    <span className="tile-sub">vs {benchmarkReport.ordinary.oneChangeRepairs} normal</span>
-                  </div>
-                  <div className="proof-tile tile-winter">
-                    <span className="mono-label">Avg Changes</span>
-                    <strong>{benchmarkReport.repairReady.averageChanges.toFixed(2)}</strong>
-                    <span className="tile-sub">vs {benchmarkReport.ordinary.averageChanges.toFixed(2)} normal</span>
-                  </div>
-                  <div className="proof-tile tile-plum">
-                    <span className="mono-label">Worst-Case</span>
-                    <strong>{benchmarkReport.repairReady.worstCaseChanges}</strong>
-                    <span className="tile-sub">vs {benchmarkReport.ordinary.worstCaseChanges} normal</span>
-                  </div>
-                </div>
-
-                <div className="editorial-muted small">
-                  Source: <strong>{benchmarkSource}</strong> · {benchmarkReport.config.trials} trials ·{' '}
-                  {benchmarkReport.config.participantCount} participants · {benchmarkReport.durationMs} ms
-                </div>
-
-                <div className="table-wrap">
-                  <table className="editorial-table">
-                    <thead>
-                      <tr>
-                        <th>Metric</th>
-                        <th>Standard Draw</th>
-                        <th>Repair-Ready Draw</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>Successful Repairs</td>
-                        <td>{benchmarkReport.ordinary.successfulRepairs}</td>
-                        <td>{benchmarkReport.repairReady.successfulRepairs}</td>
-                      </tr>
-                      <tr>
-                        <td>Fixed in 1 Reassignment</td>
-                        <td>{benchmarkReport.ordinary.oneChangeRepairs}</td>
-                        <td>{benchmarkReport.repairReady.oneChangeRepairs}</td>
-                      </tr>
-                      <tr>
-                        <td>Average Changes</td>
-                        <td>{benchmarkReport.ordinary.averageChanges.toFixed(4)}</td>
-                        <td>{benchmarkReport.repairReady.averageChanges.toFixed(4)}</td>
-                      </tr>
-                      <tr>
-                        <td>Worst-Case Changes</td>
-                        <td>{benchmarkReport.ordinary.worstCaseChanges}</td>
-                        <td>{benchmarkReport.repairReady.worstCaseChanges}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <p className="editorial-muted small">
-                  <strong>Heuristic disclosure:</strong> {benchmarkReport.notes.heuristicDisclosure}
-                </p>
-              </div>
-            )}
           </section>
         </div>
       )}

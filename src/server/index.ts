@@ -3,7 +3,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { createApiHandler } from './app.ts';
-import { validateRuntimeConfig } from './config.ts';
+import {
+  createCognitoVerifierFromConfig,
+  type CognitoJwtVerifier
+} from './auth/cognitoJwt.ts';
+import { validateRuntimeConfig, type AuthMode } from './config.ts';
 import { DynamoExchangeStore } from './dynamoStore.ts';
 import { FileExchangeStore, MemoryExchangeStore } from './store.ts';
 
@@ -76,12 +80,16 @@ export function createNodeServer(options?: {
   storage?: 'memory' | 'file' | 'dynamodb';
   dataDir?: string;
   dynamoTable?: string;
+  dynamoEndpoint?: string;
+  awsRegion?: string;
   serveStatic?: boolean;
   distDir?: string;
   allowedOrigins?: string[];
   isProduction?: boolean;
   liveBenchmarksEnabled?: boolean;
   adminApiToken?: string;
+  authMode?: AuthMode;
+  cognitoVerifier?: CognitoJwtVerifier;
 }) {
   const config = validateRuntimeConfig(
     {
@@ -89,6 +97,9 @@ export function createNodeServer(options?: {
       ...(options?.storage ? { STORAGE_DRIVER: options.storage } : {}),
       ...(options?.dataDir ? { DATA_DIR: options.dataDir } : {}),
       ...(options?.dynamoTable ? { DYNAMODB_TABLE: options.dynamoTable } : {}),
+      ...(options?.dynamoEndpoint ? { DYNAMODB_ENDPOINT: options.dynamoEndpoint } : {}),
+      ...(options?.awsRegion ? { AWS_REGION: options.awsRegion } : {}),
+      ...(options?.authMode ? { AUTH_MODE: options.authMode } : {}),
       ...(options?.serveStatic !== undefined ? { SERVE_STATIC: String(options.serveStatic) } : {}),
       ...(options?.isProduction !== undefined
         ? { NODE_ENV: options.isProduction ? 'production' : 'development' }
@@ -101,8 +112,14 @@ export function createNodeServer(options?: {
     config.storageDriver === 'memory'
       ? new MemoryExchangeStore()
       : config.storageDriver === 'dynamodb'
-        ? new DynamoExchangeStore(config.dynamoTable!)
+        ? new DynamoExchangeStore(config.dynamoTable!, {
+            endpoint: config.dynamoEndpoint,
+            region: config.awsRegion
+          })
         : new FileExchangeStore(config.dataDir);
+
+  const cognitoVerifier =
+    options?.cognitoVerifier ?? createCognitoVerifierFromConfig(config.cognito);
 
   const handleApi = createApiHandler({
     store,
@@ -110,7 +127,10 @@ export function createNodeServer(options?: {
     allowedOrigins: options?.allowedOrigins ?? config.allowedOrigins,
     isProduction: options?.isProduction ?? config.isProduction,
     liveBenchmarksEnabled: options?.liveBenchmarksEnabled ?? config.liveBenchmarksEnabled,
-    adminApiToken: options?.adminApiToken ?? config.adminApiToken
+    publicBenchmarksEnabled: config.publicBenchmarksEnabled,
+    adminApiToken: options?.adminApiToken ?? config.adminApiToken,
+    authMode: options?.authMode ?? config.authMode,
+    cognitoVerifier
   });
 
   const distDir = resolve(options?.distDir ?? resolve(process.cwd(), 'dist'));

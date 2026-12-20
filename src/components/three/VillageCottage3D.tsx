@@ -26,19 +26,19 @@ function buildSignTexture(name: string, mood: CottageMood, selected: boolean, is
   if (ctx) {
     const bg =
       mood === 'dropped'
-        ? 'rgba(20, 38, 60, 0.88)'
+        ? 'rgba(38, 63, 102, 0.92)'
         : mood === 'repaired' || isChangedGiver
-        ? 'rgba(15, 53, 43, 0.94)'
-        : 'rgba(15, 53, 43, 0.9)';
+        ? 'rgba(22, 75, 59, 0.94)'
+        : 'rgba(19, 46, 38, 0.92)';
     const border = selected
-      ? '#D9AD62'
+      ? '#C6A15B'
       : mood === 'locked'
-      ? '#D9AD62'
+      ? '#C6A15B'
       : mood === 'repaired' || isChangedGiver
-      ? '#B9DDF4'
+      ? '#DCE8EF'
       : mood === 'dropped'
-      ? '#426D98'
-      : 'rgba(247, 248, 244, 0.52)';
+      ? '#789BB8'
+      : 'rgba(238, 229, 211, 0.6)';
 
     ctx.fillStyle = bg;
     ctx.beginPath();
@@ -58,10 +58,10 @@ function buildSignTexture(name: string, mood: CottageMood, selected: boolean, is
         ? ' · Rerouted'
         : '';
     const label = `${name}${suffix}`;
-    ctx.font = '600 26px "Manrope", system-ui, sans-serif';
+    ctx.font = '600 25px "DM Sans", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = mood === 'dropped' ? '#B9DDF4' : '#F7F8F4';
+    ctx.fillStyle = mood === 'dropped' ? '#DCE8EF' : '#FAF8F1';
     ctx.fillText(label, 160, 45, 268);
   }
   const tex = new THREE.CanvasTexture(canvas);

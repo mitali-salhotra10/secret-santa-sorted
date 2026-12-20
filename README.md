@@ -10,14 +10,14 @@ Secret Santa, Sorted takes a different approach. It generates assignments with f
 
 ## What It Does
 
-- Create and manage Secret Santa exchanges.
-- Add participants and set gifting exclusions.
+- Create and manage Secret Santa exchanges, and reopen persisted swaps across refreshes using their Swap ID and host token (the quick-switch list stays in browser memory only so tokens are never persisted in the browser).
+- Add participants and set one-way or mutual gifting exclusions.
 - Generate assignments using a repair-aware matching algorithm.
 - Give each participant private access to their assigned recipient.
 - Let participants lock their gift once it has been purchased.
-- Handle participant dropouts with a minimum-change repair algorithm.
-- Manage organizer and participant access tokens.
-- Compare ordinary draws with repair-ready draws through benchmarks.
+- Handle participant dropouts with a minimum-change repair algorithm, or recover and re-draw if existing locks block a valid repair.
+- Rotate and revoke organizer and participant access tokens.
+- Compare ordinary draws with repair-ready draws via the benchmark runner (`npm run benchmark`).
 
 ## Tech Stack
 
@@ -27,11 +27,13 @@ Secret Santa, Sorted takes a different approach. It generates assignments with f
 
 **3D & Animation:** Three.js, React Three Fiber, React Three Drei, Motion
 
-**Storage & Deployment:** DynamoDB, AWS Lambda, API Gateway, AWS SAM
+**Storage & Deployment:** Local JSON file store / in-memory store / DynamoDB adapter (`DynamoDBLocal` endpoint support), AWS Lambda adapter, API Gateway HTTP API, AWS SAM (`template.yaml`), AWS Amplify config (`amplify.yml`)
 
-**Testing:** Vitest
+**Testing:** Vitest, `jsdom`
 
 ## Run Locally
+
+Requires **Node.js 22+**.
 
 ```bash
 npm ci
@@ -58,4 +60,3 @@ npm test
 npm run build
 npm run build:server
 ```
-

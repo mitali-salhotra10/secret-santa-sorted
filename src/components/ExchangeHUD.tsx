@@ -1,17 +1,18 @@
-import type { ExchangeView } from '../client/api';
+import { Check, Lock, Sparkles, Users } from 'lucide-react';
+import type { ExchangeStatus, ExchangeView } from '../client/api';
 
 interface ExchangeHUDProps {
   exchange: ExchangeView;
 }
 
-const QUEST_STEPS = [
-  { key: 'setup', label: '1. Guest List' },
-  { key: 'draw', label: '2. Draw' },
-  { key: 'active', label: '3. Exchange' },
-  { key: 'done', label: '4. Finale' }
+const MILESTONE_STEPS = [
+  { id: 'setup', numeral: 'I', label: 'Guest Ledger' },
+  { id: 'draw', numeral: 'II', label: 'Royal Draw' },
+  { id: 'active', numeral: 'III', label: 'Exchange Live' },
+  { id: 'complete', numeral: 'IV', label: 'Finale' }
 ] as const;
 
-function stepIndexForStatus(status: ExchangeView['status']): number {
+function currentMilestoneIndex(status: ExchangeStatus): number {
   switch (status) {
     case 'draft':
     case 'ready_for_draw':
@@ -28,22 +29,22 @@ function stepIndexForStatus(status: ExchangeView['status']): number {
   }
 }
 
-function friendlyStatusLabel(status: ExchangeView['status']): string {
+function formatStatusLabel(status: ExchangeStatus): string {
   switch (status) {
     case 'draft':
-      return 'Setting Up';
+      return 'Draft';
     case 'ready_for_draw':
       return 'Ready for Draw';
     case 'draw_generated':
-      return 'Drawn';
+      return 'Draw Sorted';
     case 'active':
-      return 'Live Exchange';
+      return 'Gifting Live';
     case 'participant_dropped_out':
-      return 'Dropout Detected';
+      return 'Dropout Notice';
     case 'repair_completed':
-      return 'Repaired';
+      return 'Minimally Repaired';
     case 'repair_failed':
-      return 'Repair Blocked';
+      return 'Needs Reset';
     case 'completed':
       return 'Completed';
   }
@@ -51,72 +52,75 @@ function friendlyStatusLabel(status: ExchangeView['status']): string {
 
 export function ExchangeHUD({ exchange }: ExchangeHUDProps) {
   const activeParticipants = exchange.participants.filter(p => p.status === 'active');
-  const lockedCount = activeParticipants.filter(p => p.giftLocked).length;
   const activeCount = activeParticipants.length;
-  const lockedRatio = activeCount > 0 ? lockedCount / activeCount : 0;
-  const currentStep = stepIndexForStatus(exchange.status);
+  const totalCount = exchange.participants.length;
+  const lockedCount = activeParticipants.filter(p => p.giftLocked).length;
+  const lockedPct = activeCount > 0 ? Math.round((lockedCount / activeCount) * 100) : 0;
+  const activeStep = currentMilestoneIndex(exchange.status);
 
   return (
-    <section className="editorial-hud" aria-label="Exchange status tracker">
-      <div className="editorial-hud-header">
-        <div>
-          <span className="mono-label">Active Exchange</span>
-          <h2 className="editorial-hud-title">{exchange.name}</h2>
-          {exchange.details && <p className="editorial-muted small">{exchange.details}</p>}
-        </div>
-        <div className="hud-chips">
-          <span className={`editorial-pill status-${exchange.status}`}>
-            {friendlyStatusLabel(exchange.status)}
-          </span>
-          <span className={`editorial-pill ${exchange.rulesValid ? 'good' : 'warn'}`}>
-            {exchange.rulesValid ? 'Rules Valid' : 'Needs Setup'}
-          </span>
-        </div>
-      </div>
-
-      <div className="editorial-metrics-strip">
-        <div className="editorial-metric">
-          <span className="mono-label">Participants</span>
-          <strong className="metric-big" data-testid="hud-roster-count">
-            {activeCount} / {exchange.participants.length}
-          </strong>
+    <section className="royal-ledger-hud" aria-label="Exchange overview">
+      <div className="hud-header-band">
+        <div className="hud-title-block">
+          <div className="hud-kicker-row">
+            <span className="mono-label">Active Exchange Folio</span>
+            <span className={`royal-status-badge status-${exchange.status}`}>
+              <Sparkles size={11} aria-hidden="true" />
+              <span>{formatStatusLabel(exchange.status)}</span>
+            </span>
+          </div>
+          <h2 className="hud-exchange-title">{exchange.name}</h2>
+          {exchange.details && <p className="hud-exchange-note">{exchange.details}</p>}
         </div>
 
-        <div className="editorial-metric">
-          <span className="mono-label">Exclusions</span>
-          <strong className="metric-big">{exchange.exclusions.length}</strong>
-        </div>
-
-        <div className="editorial-metric wide">
-          <div className="hud-progress-header">
-            <span className="mono-label">Protected Bought Gifts</span>
-            <strong>
-              {lockedCount} / {activeCount}
+        <div className="hud-metrics-strip">
+          <div className="hud-metric">
+            <span className="hud-metric-label">
+              <Users size={13} aria-hidden="true" />
+              <span>Guests</span>
+            </span>
+            <strong className="hud-metric-value" data-testid="hud-roster-count">
+              {activeCount} / {totalCount}
             </strong>
           </div>
-          <div
-            className="hud-progress-track"
-            role="progressbar"
-            aria-valuenow={lockedCount}
-            aria-valuemin={0}
-            aria-valuemax={Math.max(1, activeCount)}
-            aria-label="Protected gifts locked"
-          >
+
+          <div className="hud-metric-divider" aria-hidden="true" />
+
+          <div className="hud-metric">
+            <span className="hud-metric-label">
+              <Lock size={13} aria-hidden="true" />
+              <span>Gifts Protected</span>
+            </span>
+            <strong className="hud-metric-value">
+              {lockedCount} / {activeCount}
+            </strong>
             <div
-              className="hud-progress-fill"
-              style={{ width: `${Math.round(lockedRatio * 100)}%` }}
-            />
+              className="hud-progress-track"
+              role="progressbar"
+              aria-label="Protected gifts progress"
+              aria-valuemin={0}
+              aria-valuemax={Math.max(1, activeCount)}
+              aria-valuenow={lockedCount}
+            >
+              <div className="hud-progress-fill" style={{ width: `${lockedPct}%` }} />
+            </div>
           </div>
         </div>
       </div>
 
-      <ol className="editorial-stepper" aria-label="Exchange progress stages">
-        {QUEST_STEPS.map((step, idx) => {
-          const state = idx < currentStep ? 'done' : idx === currentStep ? 'active' : 'upcoming';
+      <ol className="hud-stepper" aria-label="Exchange milestones">
+        {MILESTONE_STEPS.map((step, idx) => {
+          const isDone = idx < activeStep || (idx === activeStep && exchange.status === 'completed');
+          const isCurrent = idx === activeStep && exchange.status !== 'completed';
           return (
-            <li key={step.key} className={`editorial-step is-${state}`}>
-              <span className="step-dot" aria-hidden="true" />
-              <span className="step-label">{step.label}</span>
+            <li
+              key={step.id}
+              className={`hud-step ${isDone ? 'is-done' : ''} ${isCurrent ? 'is-current' : ''}`}
+            >
+              <span className="hud-step-marker" aria-hidden="true">
+                {isDone ? <Check size={12} /> : step.numeral}
+              </span>
+              <span className="hud-step-label">{step.label}</span>
             </li>
           );
         })}

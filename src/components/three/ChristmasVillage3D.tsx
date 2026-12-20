@@ -255,45 +255,50 @@ export function ChristmasVillage3D({
 
   const sceneBg =
     sceneMode === 'dropout'
-      ? '#14263C'
+      ? '#263F66'
       : sceneMode === 'failed'
-      ? '#3D1522'
+      ? '#641B27'
       : sceneMode === 'repair' || sceneMode === 'complete'
-      ? '#0F352B'
-      : '#102A28';
+      ? '#164B3B'
+      : '#1D334A';
 
   return (
     <>
       <color attach="background" args={[sceneBg]} />
       <fog attach="fog" args={[sceneBg, 18, 44]} />
 
-      <ambientLight intensity={sceneMode === 'dropout' ? 0.42 : 0.68} color="#d9ecfb" />
+      <ambientLight intensity={sceneMode === 'dropout' ? 0.45 : 0.7} color="#DCE8EF" />
       <directionalLight
         position={[8, 13, 8]}
-        intensity={sceneMode === 'dropout' ? 1.2 : 2.25}
-        color={sceneMode === 'failed' ? '#f5b5b9' : '#f7f8f4'}
+        intensity={sceneMode === 'dropout' ? 1.2 : 2.3}
+        color={sceneMode === 'failed' ? '#f5b5b9' : '#FAF8F1'}
       />
-      <directionalLight position={[-8, 6, -6]} intensity={0.95} color="#b9ddf4" />
+      <directionalLight position={[-8, 6, -6]} intensity={0.95} color="#789BB8" />
 
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
         <circleGeometry args={[18, 64]} />
-        <meshStandardMaterial color="#f2f6fa" roughness={0.9} metalness={0.04} />
+        <meshStandardMaterial color="#FAF8F1" roughness={0.9} metalness={0.04} />
       </mesh>
 
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.005, 0]}>
         <ringGeometry args={[1.6, houseSlots.length <= 4 ? 3.0 : 3.6, 48]} />
-        <meshStandardMaterial color="#14263C" roughness={0.65} metalness={0.18} />
+        <meshStandardMaterial color="#263F66" roughness={0.65} metalness={0.18} />
+      </mesh>
+
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
+        <ringGeometry args={[houseSlots.length <= 4 ? 2.95 : 3.55, houseSlots.length <= 4 ? 3.04 : 3.64, 64]} />
+        <meshStandardMaterial color="#C6A15B" roughness={0.35} metalness={0.7} />
       </mesh>
 
       {mountainRing.map(m => (
         <group key={m.key} position={m.pos}>
           <mesh>
             <coneGeometry args={[m.radius, m.height, 6]} />
-            <meshStandardMaterial color="#174C3A" roughness={0.9} />
+            <meshStandardMaterial color="#164B3B" roughness={0.9} />
           </mesh>
           <mesh position={[0, m.height * 0.25, 0]}>
             <coneGeometry args={[m.radius * 0.52, m.height * 0.52, 6]} />
-            <meshStandardMaterial color="#f7f8f4" roughness={0.78} />
+            <meshStandardMaterial color="#FAF8F1" roughness={0.78} />
           </mesh>
         </group>
       ))}

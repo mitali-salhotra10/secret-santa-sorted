@@ -1,9 +1,8 @@
-import { ArrowDown, ArrowRight, Gift, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowRight, Gift, KeyRound, Sparkles } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { lazy, useEffect, useState } from 'react';
 import { playHolidayChime } from '../client/soundEffects';
 import { useMotionCapabilities } from '../client/useMotionCapabilities';
-import BlurText from './reactbits/BlurText';
 import Magnet from './reactbits/Magnet';
 import { CinematicCanvasStage, supportsWebGL } from './three/CinematicCanvasStage';
 
@@ -15,6 +14,24 @@ interface Act1GiftPortalProps {
   soundEnabled: boolean;
   onEnterWorld: (targetTab?: 'story' | 'organizer' | 'participant') => void;
 }
+
+const COURTYARD_CALLOUTS = [
+  {
+    code: '01°',
+    title: 'Protect Bought Gifts',
+    detail: 'Locked presents stay intact even when plans change.'
+  },
+  {
+    code: '02°',
+    title: 'Minimum-Change Repair',
+    detail: 'One dropout rewires only the fewest possible givers.'
+  },
+  {
+    code: '03°',
+    title: 'Sealed Privacy',
+    detail: 'Private gift chambers ensure only you see your recipient.'
+  }
+];
 
 export function Act1GiftPortal({ soundEnabled, onEnterWorld }: Act1GiftPortalProps) {
   const { reducedMotion, tier } = useMotionCapabilities();
@@ -57,7 +74,7 @@ export function Act1GiftPortal({ soundEnabled, onEnterWorld }: Act1GiftPortalPro
     if (!isUnwrapping) return;
     const timer = window.setTimeout(
       () => onEnterWorld('story'),
-      reducedMotion ? 120 : 1100
+      reducedMotion ? 120 : 1050
     );
     return () => window.clearTimeout(timer);
   }, [isUnwrapping, onEnterWorld, reducedMotion]);
@@ -72,19 +89,22 @@ export function Act1GiftPortal({ soundEnabled, onEnterWorld }: Act1GiftPortalPro
     setIsUnwrapping(true);
   }
 
-  const fallbackGiftHero = (
+  const fallbackConservatory = (
     <button
       type="button"
       className="portal-fallback-centerpiece"
       onClick={() => startUnwrap('story')}
-      aria-label="Open wrapped Secret Santa gift box"
+      aria-label="Enter the Royal Christmas Village"
     >
-      <img
-        src="/images/gift-box.webp"
-        alt="Crimson and gold wrapped Christmas gift box"
-        width={260}
-        height={286}
-      />
+      <div className="fallback-medallion-frame">
+        <img
+          src="/images/gift-box.webp"
+          alt="Royal crimson and gold Christmas parcel"
+          width={210}
+          height={231}
+        />
+        <span className="fallback-caption">Enter Winter Conservatory</span>
+      </div>
     </button>
   );
 
@@ -94,109 +114,98 @@ export function Act1GiftPortal({ soundEnabled, onEnterWorld }: Act1GiftPortalPro
       className={`hero-stage portal-stage-hero ${isUnwrapping ? 'is-diving' : ''} tier-${tier}`}
       aria-labelledby="portal-heading"
     >
-      {/* Full-Viewport Cranberry-Pine-Midnight Studio Atmosphere */}
-      <div className="hero-atmosphere portal-aurora-bg" aria-hidden="true" />
+      {/* Royal Festive Red & Evergreen Dusk Atmosphere */}
+      <div className="hero-atmosphere" aria-hidden="true" />
+      <div className="hero-halo-glow" aria-hidden="true" />
 
-      {/* Unclipped Central 3D Gift Stage Occupying Generous Viewport */}
-      <div className="hero-canvas-backdrop">
-        <CinematicCanvasStage
-          className="hero-canvas-full"
-          cameraPosition={[0, tier === 'mobile' ? 1.45 : 1.4, tier === 'mobile' ? 4.4 : 3.9]}
-          fov={tier === 'mobile' ? 45 : 38}
-          fallback={fallbackGiftHero}
-          ariaLabel="Interactive 3D Christmas gift box"
-        >
-          <UnwrapPortal3D
-            unwrapProgress={unwrapProgress}
-            unwrapping={isUnwrapping}
-            onTriggerUnwrap={() => startUnwrap('story')}
-            reducedMotion={reducedMotion}
-            isCompact={tier === 'mobile'}
-          />
-        </CinematicCanvasStage>
-      </div>
-
-      {/* Editorial Narrative Composition Above & Below Central Gift */}
-      <div className="hero-editorial-shell portal-overlay-content">
+      {/* Unified Vertical Centered Editorial Shell */}
+      <div className="hero-editorial-shell">
         <motion.header
-          className="hero-header-copy portal-hero-copy"
-          initial={reducedMotion ? false : { opacity: 0, y: -12 }}
+          className="hero-header-copy"
+          initial={reducedMotion ? false : { opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
         >
           <span className="eyebrow-gold mono-label">
-            Secret Santa, Sorted · Repair-Ready Gift Exchange
+            Royal Christmas Exchange · Repair-Ready Draw
           </span>
-          <h1 id="portal-heading" className="hero-display-headline portal-headline">
-            {reducedMotion ? (
-              <>
-                Make Christmas <em>gifting</em> unforgettable.
-              </>
-            ) : (
-              <>
-                <BlurText
-                  text="Make Christmas"
-                  animateBy="words"
-                  delay={60}
-                  direction="bottom"
-                  blur={8}
-                  distance={18}
-                  trigger="load"
-                />{' '}
-                <em>gifting</em>{' '}
-                <BlurText
-                  text="unforgettable."
-                  animateBy="words"
-                  delay={130}
-                  direction="bottom"
-                  blur={8}
-                  distance={18}
-                  trigger="load"
-                />
-              </>
-            )}
+          <h1 id="portal-heading" className="hero-display-headline">
+            Make Christmas
+            <br />
+            <em>gifting</em> unforgettable.
           </h1>
-          <p className="hero-supporting-copy portal-lead">
-            Create your gift exchange. Let everyone find their surprise. And if someone drops out, we&apos;ve got Christmas covered.
+          <p className="hero-supporting-copy">
+            Host an effortless gift exchange where everyone opens a sealed surprise — and if someone drops out, Christmas stays intact without spoiling bought presents.
           </p>
         </motion.header>
+
+        {/* Dedicated Middle Showcase Slot (Never Collides With Headline or CTAs) */}
+        <div className="hero-center-showcase">
+          <CinematicCanvasStage
+            className="hero-canvas-full"
+            cameraPosition={[0, tier === 'mobile' ? 2.65 : 2.5, tier === 'mobile' ? 8.3 : 7.35]}
+            fov={tier === 'mobile' ? 46 : 38}
+            fallback={fallbackConservatory}
+            ariaLabel="Interactive 3D Royal Winter Conservatory Diorama"
+          >
+            <UnwrapPortal3D
+              unwrapProgress={unwrapProgress}
+              unwrapping={isUnwrapping}
+              onTriggerUnwrap={() => startUnwrap('story')}
+              reducedMotion={reducedMotion}
+              isCompact={tier === 'mobile'}
+            />
+          </CinematicCanvasStage>
+        </div>
+
+        {/* Symmetrical Centered Guarantee Strip */}
+        <aside className="hero-callout-orbit" aria-label="Key guarantees">
+          {COURTYARD_CALLOUTS.map((item, idx) => (
+            <div key={item.code} className={`hero-callout-pin pin-${idx + 1}`}>
+              <span className="pin-code mono-label">{item.code}</span>
+              <strong className="pin-title">{item.title}</strong>
+              <span className="pin-detail">{item.detail}</span>
+            </div>
+          ))}
+        </aside>
 
         <AnimatePresence>
           {!isUnwrapping && (
             <motion.footer
-              className="hero-bottom-bar portal-bottom-actions"
-              initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+              className="hero-bottom-bar"
+              initial={reducedMotion ? false : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 16 }}
+              exit={{ opacity: 0, y: 12 }}
               transition={{ duration: 0.45 }}
             >
-              <div className="hero-cta-pair portal-btn-row">
-                <Magnet padding={40} disabled={reducedMotion || tier === 'mobile'} magnetStrength={3.5}>
+              <div className="hero-cta-pair">
+                <Magnet padding={34} disabled={reducedMotion || tier === 'mobile'} magnetStrength={3}>
                   <button
                     type="button"
-                    className="btn-story-primary portal-primary-cta"
+                    className="btn-royal-primary portal-primary-cta"
                     onClick={() => startUnwrap('story')}
                   >
-                    <Gift size={17} aria-hidden="true" />
+                    <Gift size={16} aria-hidden="true" />
                     <span>Enter the Village</span>
                   </button>
                 </Magnet>
 
                 <button
                   type="button"
-                  className="btn-story-secondary"
+                  className="btn-royal-evergreen-outline"
                   onClick={() => onEnterWorld('organizer')}
                 >
-                  <Sparkles size={16} aria-hidden="true" />
-                  <span>Host a Swap</span>
+                  <Sparkles size={15} aria-hidden="true" />
+                  <span>Host Atelier</span>
                 </button>
 
                 <button
                   type="button"
-                  className="btn-story-text"
+                  className="btn-royal-outline-light"
                   onClick={() => onEnterWorld('participant')}
                 >
-                  <span>Already have a key? Open My Gift Box</span>
+                  <KeyRound size={14} aria-hidden="true" />
+                  <span>Open Gift Chamber</span>
                   <ArrowRight size={14} aria-hidden="true" />
                 </button>
               </div>
@@ -210,7 +219,7 @@ export function Act1GiftPortal({ soundEnabled, onEnterWorld }: Act1GiftPortalPro
                   <ArrowDown size={14} />
                 </span>
                 <span className="mono-label">
-                  {unwrapProgress > 0.08 ? 'Unwrapping Ribbon' : 'Scroll or Click Gift'}
+                  {unwrapProgress > 0.08 ? 'Entering Village' : 'Scroll or Click Diorama'}
                 </span>
               </button>
             </motion.footer>

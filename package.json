@@ -10,9 +10,11 @@
     "build": "tsc -b && vite build",
     "build:server": "tsc -p tsconfig.server.json && node src/scripts/prepareServerManifest.ts",
     "test": "vitest run",
+    "test:dynamo-local": "node src/scripts/testDynamoLocal.ts",
     "test:watch": "vitest",
     "preview": "vite preview",
-    "benchmark": "node src/scripts/runBenchmark.ts"
+    "benchmark": "node src/scripts/runBenchmark.ts",
+    "db:init-local": "node src/scripts/initDynamoLocal.ts"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1192.0",

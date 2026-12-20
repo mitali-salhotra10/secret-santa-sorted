@@ -1,4 +1,4 @@
-import { CheckCircle2, Gift, Lock, ShieldCheck, Unlock } from 'lucide-react';
+import { Gift, Lock, ShieldCheck, Sparkles, Unlock } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import type { ParticipantAssignmentView } from '../client/api';
@@ -21,143 +21,145 @@ export function GiftReveal({
   const { reducedMotion, tier } = useMotionCapabilities();
   const [opened, setOpened] = useState(reducedMotion);
 
+  const assignmentKey = `${assignment.exchangeId}:${assignment.participant.id}:${assignment.recipient?.id ?? 'none'}`;
+
   useEffect(() => {
     setOpened(reducedMotion);
-    onOpenedChange?.(reducedMotion);
-  }, [assignment.participant.id, assignment.recipient?.id, reducedMotion, onOpenedChange]);
+  }, [assignmentKey, reducedMotion]);
 
-  if (!assignment.recipient) {
-    return (
-      <div className="editorial-sheet gift-empty-card" role="status">
-        <span className="mono-label">{assignment.exchangeName}</span>
-        <h3>{assignment.participant.name}</h3>
-        <p className="editorial-muted">
-          {assignment.participant.status === 'dropped_out'
-            ? 'You left this exchange, so your gift box is inactive.'
-            : 'Names have not been drawn yet. Ask your host to generate the draw.'}
-        </p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    onOpenedChange?.(opened);
+  }, [opened, onOpenedChange]);
 
-  function toggleOpened() {
-    const next = !opened;
-    setOpened(next);
-    onOpenedChange?.(next);
-  }
+  const recipientName = assignment.recipient?.name ?? 'Pending Draw';
 
   return (
-    <ClickSpark sparkColor={['#FFD166', '#5CE0A8', '#FF4D6D', '#8CE0FF']} sparkCount={16} sparkRadius={32}>
-      <div className={`gift-sanctuary funky-gift-card ${opened ? 'is-opened' : 'is-wrapped'} tier-${tier}`}>
-        <div className="candy-ribbon-strip" aria-hidden="true" />
+    <ClickSpark
+      sparkColor={['#C6A15B', '#EEE5D3', '#8F1D2C', '#245C46']}
+      sparkCount={18}
+      sparkRadius={36}
+    >
+      <div
+        className={`gift-sanctuary royal-velvet-parcel ${opened ? 'is-opened' : 'is-wrapped'} tier-${tier}`}
+      >
+        <div className="parcel-top-ribbon" aria-hidden="true" />
+
         <div className="gift-sanctuary-meta">
-          <span className="mono-label">{assignment.exchangeName}</span>
-          <span className="editorial-pill">{assignment.exchangeStatus.replace(/_/g, ' ')}</span>
+          <span className="mono-label parcel-exchange-label">{assignment.exchangeName}</span>
+          <span className="parcel-guest-badge">
+            For Guest: <strong>{assignment.participant.name}</strong>
+          </span>
         </div>
 
-        <p className="gift-greeting">
-          Welcome, <strong>{assignment.participant.name}</strong>. Unwrap your sealed parcel privately:
-        </p>
-
-        <button
-          type="button"
-          className={`gift-box-interactive parcel-card-btn ${opened ? 'is-opened' : ''}`}
-          onClick={toggleOpened}
-          aria-expanded={opened}
-          aria-label={
-            opened
-              ? `Hide assignment for ${assignment.recipient.name}`
-              : 'Open your wrapped Secret Santa gift box to reveal your recipient'
-          }
-        >
+        {!opened ? (
           <motion.div
-            className="parcel-lid-banner"
-            animate={
-              reducedMotion
-                ? undefined
-                : opened
-                ? { y: -10, rotate: -1.5, scale: 1.02 }
-                : { y: 0, rotate: 0, scale: 1 }
-            }
-            transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+            key="wrapped"
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            className="gift-wrapped-stage"
           >
-            <span className="parcel-seal-dot" aria-hidden="true">
-              <Gift size={14} />
-            </span>
-            <span className="mono-label">{opened ? 'Seal Opened' : 'Sealed Parcel'}</span>
+            <button
+              type="button"
+              className="gift-box-interactive"
+              onClick={() => setOpened(true)}
+              aria-label="Break wax seal and open your private Secret Santa gift assignment"
+            >
+              <span className="velvet-lid-seal" aria-hidden="true">
+                <span className="seal-ribbon-h" />
+                <span className="seal-ribbon-v" />
+                <span className="seal-medallion">
+                  <Gift size={24} />
+                </span>
+              </span>
+              <span className="gift-unseal-eyebrow mono-label">Sealed Private Match</span>
+              <strong className="gift-unseal-title">Open Your Secret Parcel</strong>
+              <span className="gift-unseal-sub">
+                Break the wax crest to reveal who you are gifting this Christmas.
+              </span>
+              <span className="btn-royal-gold-pill">
+                <Sparkles size={14} aria-hidden="true" />
+                <span>Unseal Gift Box</span>
+              </span>
+            </button>
           </motion.div>
-
-          {!opened ? (
-            <motion.div
-              key="sealed"
-              initial={reducedMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="parcel-sealed-content"
-            >
-              <div className="parcel-emblem" aria-hidden="true">
-                <Gift size={34} strokeWidth={1.5} />
-              </div>
-              <strong>Tap to Reveal Your Secret Match</strong>
-              <span className="editorial-muted small">
-                Private to this session only and never written to browser storage
-              </span>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="revealed"
-              initial={reducedMotion ? false : { opacity: 0, scale: 0.95, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ type: 'spring', stiffness: 220, damping: 22 }}
-              className="parcel-revealed-content"
-              aria-live="polite"
-            >
-              <span className="mono-label">You are secretly gifting</span>
-              <h3 className="gift-recipient-name">{assignment.recipient.name}</h3>
-              <span className="editorial-muted small">
-                Click card again to re-seal when finished · Mark bought below once purchased
-              </span>
-            </motion.div>
-          )}
-        </button>
-
-        <div className="gift-lock-bar editorial-lock-bar">
-          <div className="lock-copy">
-            <div className="lock-title-row">
-              {assignment.participant.giftLocked ? (
-                <ShieldCheck size={18} className="icon-evergreen" aria-hidden="true" />
-              ) : (
-                <Lock size={17} className="icon-muted" aria-hidden="true" />
-              )}
-              <strong>
-                {assignment.participant.giftLocked ? 'Gift Bought & Protected' : 'Lock Bought Gift'}
-              </strong>
-            </div>
-            <p className="editorial-muted small">
-              {assignment.participant.giftLocked
-                ? 'If someone cancels later, repair keeps your pairing intact.'
-                : 'Already bought their present? Lock it before the exchange moves forward.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            className={assignment.participant.giftLocked ? 'btn-editorial-outline' : 'btn-editorial-cranberry'}
-            onClick={() => void onToggleLock(!assignment.participant.giftLocked)}
-            disabled={lockBusy || assignment.exchangeStatus === 'completed'}
+        ) : (
+          <motion.div
+            key="opened"
+            initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+            className="gift-opened-stage"
           >
-            {assignment.participant.giftLocked ? (
-              <Unlock size={15} aria-hidden="true" />
-            ) : (
-              <CheckCircle2 size={15} aria-hidden="true" />
-            )}
-            <span>
-              {lockBusy
-                ? 'Saving...'
-                : assignment.participant.giftLocked
-                ? 'Unlock Gift'
-                : 'Mark Gift Bought'}
-            </span>
-          </button>
-        </div>
+            <div className="ivory-reveal-card">
+              <span className="corner-filigree tl" aria-hidden="true" />
+              <span className="corner-filigree tr" aria-hidden="true" />
+              <span className="corner-filigree bl" aria-hidden="true" />
+              <span className="corner-filigree br" aria-hidden="true" />
+
+              <span className="mono-label reveal-card-kicker">Your Secret Santa Recipient</span>
+              <h3 className="gift-recipient-name">{recipientName}</h3>
+              <p className="reveal-card-note">
+                Choose something thoughtful, wrap it warmly, and mark it bought below so Santa repairs around your present if plans change.
+              </p>
+
+              {!reducedMotion && (
+                <button
+                  type="button"
+                  className="btn-reseal-link"
+                  onClick={() => setOpened(false)}
+                >
+                  Tuck card back inside parcel
+                </button>
+              )}
+            </div>
+
+            <div className="gift-lock-bar">
+              <div className="gift-lock-status">
+                <span className={`lock-state-icon ${assignment.participant.giftLocked ? 'is-locked' : ''}`}>
+                  {assignment.participant.giftLocked ? (
+                    <ShieldCheck size={18} aria-hidden="true" />
+                  ) : (
+                    <Unlock size={18} aria-hidden="true" />
+                  )}
+                </span>
+                <div>
+                  <strong>
+                    {assignment.participant.giftLocked
+                      ? 'Gift Bought & Protected'
+                      : 'Bought Your Gift Already?'}
+                  </strong>
+                  <p>
+                    {assignment.participant.giftLocked
+                      ? 'Locked matches stay protected even if another guest drops out.'
+                      : 'Lock your match once you purchase a present so Santa repairs around it.'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={lockBusy || !assignment.recipient}
+                className={
+                  assignment.participant.giftLocked ? 'btn-royal-outline-dark' : 'btn-royal-primary'
+                }
+                onClick={() => void onToggleLock(!assignment.participant.giftLocked)}
+              >
+                {assignment.participant.giftLocked ? (
+                  <>
+                    <Unlock size={14} aria-hidden="true" />
+                    <span>{lockBusy ? 'Updating...' : 'Unlock Gift'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock size={14} aria-hidden="true" />
+                    <span>{lockBusy ? 'Locking...' : 'I Bought This Gift'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </motion.div>
+        )}
       </div>
     </ClickSpark>
   );
